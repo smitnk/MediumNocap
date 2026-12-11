@@ -66,6 +66,9 @@ jobs:
         with:
           name: MediumNocap-Studio-${{ matrix.abi }}-debug
           path: MediumNocap-Studio-${{ matrix.abi }}-debug.apk
+      - name: Install emulator test video encoder
+        if: matrix.abi == 'x86_64'
+        run: command -v ffmpeg || (sudo apt-get update && sudo apt-get install -y ffmpeg)
       - uses: reactivecircus/android-emulator-runner@v2
         if: matrix.abi == 'x86_64'
         with:
