@@ -9,7 +9,7 @@ The Studio APK installs alongside the earlier preview. One person, one phone vid
 3. In **Preview**, tap **Play**, drag the timeline, or rotate the skeleton by dragging the preview. **Export motion ZIP** saves the result into the location you choose.
 4. To export BVH or fitted SMPL parameters, choose **Add SMPL model** first, then select your trusted official licensed `SMPL_NEUTRAL.pkl` and process the video. Never open arbitrary pickle files. A licensed model is not included.
 
-**Without a model:** the app tracks MediaPipe landmarks on CPU and exports hip-relative BODY25 positions and timestamps. These are not SMPL fits. Unobserved frames are identified and not filled with fake observations.
+**Without a model:** the app tracks MediaPipe landmarks on CPU and exports hip-relative BODY25 positions and timestamps. These are not SMPL fits. When the detector's crop conflicts with the visible shoulder, head, and hand positions, Studio reruns pose inference on a rotated crop. If a crop fails outright, it can retry on the same frame using the last valid crop or a rotated image. Retries do not copy poses from other frames. Unobserved frames are identified and not filled with fake observations. Hidden or cropped limbs and depth can still be wrong.
 
 **With a model:** the adapter passes the observations to the original `easymocap.pipeline.basic.smpl_from_keypoints3d` at `e6006fd3814d5f8ad45a7ce965beb9bcc90767f2`. The app previews fitted BODY25 joints and exports upstream SMPL JSON, BVH (centimeters, Y up), and the original observations. Predicted fitted joints are not labeled as directly observed.
 
@@ -24,7 +24,7 @@ bash android-upstream/build_apk.sh runtime-build/guest.tar.gz MediumNocap-Studio
 bash android-upstream/test_emulator.sh MediumNocap-Studio-x86_64-debug.apk evidence
 ```
 
-Prepare the ARM64 runtime on a Linux aarch64 host; assemble using the `arm64-v8a` option. GitHub Actions assembles both. The x86_64 emulator run turns on airplane mode, drives the app's batch process, imports an MP4 with the Android file picker, plays a skeleton preview, saves the ZIP through the Android picker, and calls the upstream fitting path with artificial model arrays. It does not validate motion quality with licensed weights or ARM64 phone performance. Debug APKs are signed with temporary keys unless a local `MOCAP_DEBUG_KEYSTORE` is supplied.
+Prepare the ARM64 runtime on a Linux aarch64 host; assemble using the `arm64-v8a` option. GitHub Actions assembles both. The x86_64 emulator run turns on airplane mode, drives the app's batch process, imports an MP4 with the Android file picker, checks inverted torso orientation using an upside-down copy of the public demo, plays a skeleton preview, saves the ZIP through the Android picker, and calls the upstream fitting path with artificial model arrays. It does not validate motion quality with licensed weights or ARM64 phone performance. Debug APKs are signed with temporary keys unless a local `MOCAP_DEBUG_KEYSTORE` is supplied.
 
 ## Sources and licenses
 

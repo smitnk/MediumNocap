@@ -106,7 +106,13 @@ def run():
     demo = json.loads(read_app("files/work/preview.json"))
     assert demo["demo"] is True and demo["detectedFrames"] > 5 and demo["mode"] == "landmarks"
     clip = out / "Studio-Test.mp4"
-    clip.write_bytes(read_app("files/guest-studio-v1/opt/studio-assets/demo.mp4", binary=True))
+    # Public NASA test input only. Turn the image upside down and re-encode;
+    # no rotation metadata or private user footage enters CI.
+    public_demo = out / "Public-Demo.mp4"
+    public_demo.write_bytes(read_app("files/guest-studio-v2/opt/studio-assets/demo.mp4", binary=True))
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(public_demo),
+                    "-vf", "hflip,vflip", "-an", "-c:v", "libx264",
+                    "-pix_fmt", "yuv420p", str(clip)], check=True, timeout=60)
     adb("shell", "mkdir", "-p", "/sdcard/Download")
     adb("push", clip, "/sdcard/Download/Studio-Test.mp4")
     clear_top()
@@ -125,6 +131,12 @@ def run():
     report = json.loads(read_app("files/work/preview.json"))
     assert report["demo"] is False and report["mode"] == "landmarks"
     assert report["detectedFrames"] >= 5 and report["frames"][0]["joints"] != report["frames"][-1]["joints"]
+    inverted = sum(1 for frame in report["frames"]
+                   if (j := frame["joints"]) and min(j[1][3],j[8][3]) >= .3 and j[1][1] < j[8][1] - .10)
+    assert inverted >= .75 * report["totalFrames"], (inverted, report["totalFrames"])
+    (out / "inverted-import-evidence.json").write_text(json.dumps(
+        {"fixture": "180-degree rotation of bundled NASA photo demo",
+         "inverted_frames": inverted, "sampled_frames": report["totalFrames"]}, indent=2))
     wait_node("Detected landmarks (not SMPL)", exact=False, scroll=True)
     xy = tap("Play", scroll=True)
     time.sleep(.55)

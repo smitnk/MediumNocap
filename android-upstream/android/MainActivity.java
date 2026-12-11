@@ -59,7 +59,7 @@ public final class MainActivity extends Activity {
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
         job=new File(getFilesDir(),"work");
-        guest=new File(getFilesDir(),"guest-studio-v1");
+        guest=new File(getFilesDir(),"guest-studio-v2");
         zip=new File(job,"EasyMocap-output.zip");
         studioZip=new File(job,"MediumNocap-motion.zip");
         job.mkdirs();

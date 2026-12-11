@@ -47,6 +47,91 @@ def body25(world, screen):
     return points
 
 
+def infer_pose(pose, frame, roi):
+    # Zoo preprocessing mutates a view of the input ROI. Keep reusable ROIs immutable.
+    anchor = np.asarray(roi)
+    if not np.isfinite(anchor).all() or np.linalg.norm(anchor[4:6] - anchor[6:8]) < 8:
+        return None
+    result = pose.infer(frame, anchor.copy())
+    if result is not None:
+        points = body25(result[2], result[1])
+        if np.count_nonzero(points[:15, 3]) >= 5:
+            return result
+    return None
+
+
+def recover_inversion(pose, frame, roi, baseline):
+    # If an inverted performer is truncated at the image edge, the detector can
+    # treat their hands as feet. Retry with a rotated crop anchored on the upper body.
+    q = baseline[1]
+    if np.min(q[[0, 11, 12, 15, 16, 23, 24], 4]) < .5:
+        return None
+    shoulder = q[[11, 12], :2].mean(axis=0)
+    hands = q[[15, 16], :2].mean(axis=0)
+    hips = q[[23, 24], :2].mean(axis=0)
+    width = np.linalg.norm(q[11, :2] - q[12, :2])
+    reach = np.linalg.norm(hands - shoulder)
+    if width < 12 or reach < .9 * width:
+        return None
+    axis = (hands - shoulder) / reach
+    if (axis[1] < .6 or ((q[0, :2] - shoulder) @ axis) < .09 * width
+            or ((hips - shoulder) @ axis) < -.12 * width):
+        return None
+    best = None
+    for shift, zoom in ((.9, 1.35), (1.25, 1.35), (1.6, 1.15), (.9, 1.15)):
+        alternate = roi.copy()
+        center = shoulder - axis * width * shift
+        alternate[4:8] = np.r_[center, center + axis * (reach + shift * width) * zoom]
+        candidate = infer_pose(pose, frame, alternate)
+        if candidate is None:
+            continue
+        pts = candidate[1]
+        new_shoulders = pts[[11, 12], :2].mean(axis=0)
+        new_hips = pts[[23, 24], :2].mean(axis=0)
+        new_hands = pts[[15, 16], :2].mean(axis=0)
+        core = np.min(pts[[11, 12, 23, 24], 3:5])
+        if ((new_shoulders - new_hips) @ axis < .45 * width or core < .45
+                or candidate[2][[11, 12], 1].mean() - candidate[2][[23, 24], 1].mean() < .14):
+            continue
+        error = (np.linalg.norm(new_shoulders - shoulder)
+                 + .7 * np.linalg.norm(new_hands - hands)
+                 + np.linalg.norm(pts[0, :2] - q[0, :2])) / width
+        if error > 1.0:
+            continue
+        score = error - .15 * core
+        if best is None or score < best[0]:
+            best = (score, candidate, alternate)
+    return None if best is None else best[1:]
+
+
+def detect_frame(detector, pose, frame, last_roi):
+    rows = detector.infer(frame)
+    roi = rows[0] if len(rows) else None
+    result = infer_pose(pose, frame, roi) if roi is not None else None
+    if result is None and last_roi is not None:
+        result = infer_pose(pose, frame, last_roi)
+        if result is not None:
+            roi = last_roi
+    if result is None:
+        # Try a rotated image when the person detector did not give a usable crop.
+        # Reverse the transformation for screen coordinates, world XY and the ROI.
+        rotated = cv2.rotate(frame, cv2.ROTATE_180)
+        rows = detector.infer(rotated)
+        if len(rows):
+            result = infer_pose(pose, rotated, rows[0])
+            if result is not None:
+                h, w = frame.shape[:2]
+                result[1][:, :2] = [w - 1, h - 1] - result[1][:, :2]
+                result[2][:, :2] *= -1
+                roi = rows[0].copy()
+                roi[4:8] = np.tile([w - 1, h - 1], 2) - roi[4:8]
+    if result is not None:
+        recovered = recover_inversion(pose, frame, roi, result)
+        if recovered is not None:
+            result, roi = recovered
+    return result, roi
+
+
 def track_video(video, assets):
     sys.path.insert(0, str(assets))
     from mp_persondet import MPPersonDet
@@ -60,6 +145,7 @@ def track_video(video, assets):
         raise ValueError("Could not open this MP4. Try an H.264 video.")
     data = []
     times = []
+    last_roi = None
     try:
         fps = float(stream.get(cv2.CAP_PROP_FPS))
         if not math.isfinite(fps) or not 1 <= fps <= 240:
@@ -85,13 +171,12 @@ def track_video(video, assets):
                 if max(w, h) > 640:
                     scale = 640 / max(w, h)
                     frame = cv2.resize(frame, (round(w * scale), round(h * scale)), interpolation=cv2.INTER_AREA)
-                people = detector.infer(frame)
-                if len(people):
-                    result = pose.infer(frame, people[0])
-                    if result is not None:
-                        candidate = body25(result[2], result[1])
-                        if np.count_nonzero(candidate[:15, 3]) >= 5:
-                            pts = candidate
+                result, roi = detect_frame(detector, pose, frame, last_roi)
+                if result is not None:
+                    pts = body25(result[2], result[1])
+                    last_roi = roi
+                else:
+                    last_roi = None
             data.append(pts)
             times.append(round(1000 * index / fps))
             if len(times) == 1 or len(times) % 12 == 0:
