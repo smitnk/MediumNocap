@@ -1,26 +1,34 @@
-# Upstream EasyMocap for Android (preview)
+# MediumNocap Studio · upstream EasyMocap offline on Android
 
-This APK calls the original [EasyMocap](https://github.com/zju3dv/EasyMocap) `apps/demo/mv1p.py` at commit `e6006fd3814d5f8ad45a7ce965beb9bcc90767f2`. It uses the original camera loading, triangulation, shape fitting, staged pose fitting, and JSON output. The Android launcher wraps an embedded CPython / CPU PyTorch / OpenCV runtime using Android PRoot. It never calls the separate Kotlin fitter or an Internet service. It installs alongside MediumNocap.
+The Studio APK installs alongside the earlier preview. One person, one phone video, no PC, no cloud and no Internet permission.
 
-## Supported workflow
-1. Use an EasyMocap calibrated, synchronized, annotated multi-camera dataset with at least two views of one person. ZIP the `images/<camera>/*.jpg`, `annots/<camera>/*.json`, `intri.yml`, and `extri.yml` together. Use BODY25 and the same frame names across all views.
-2. Select that ZIP and your official licensed `SMPL_NEUTRAL.pkl`. Load only trusted licensed pickles: Python pickle can execute code. No licensed body-model weights are included.
-3. Run the multi-camera pipeline and save the ZIP. This contains upstream `keypoints3d/`, `smpl/`, and `exp.yml`.
+## Use it
 
-The renderer, camera calibration UI, live mobile detector-to-upstream bridge, single-video upstream detector, multi-person mode, hands/face, mirror pipeline and GPU/NeuralBody modes are not ported in this preview. Keypoint annotations must already exist. Expect a large APK and allow several GB of free space; this includes a real CPU PyTorch install.
+1. Open **MediumNocap Studio**. Tap **Run demo** to try the complete landmarks workflow without finding any files. The demo is a short animated still photo, not a motion-capture performance.
+2. For your own capture, tap **Import MP4**, choose a local video, and tap **Process offline**. Use a well-lit H.264 MP4 with one person and their whole body in view. This version processes the first 20 seconds and samples at up to 12 FPS. First launch extracts the bundled CPU runtime. Allow several GB of free storage.
+3. In **Preview**, tap **Play**, drag the timeline, or rotate the skeleton by dragging the preview. **Export motion ZIP** saves the result into the location you choose.
+4. To export BVH or fitted SMPL parameters, choose **Add SMPL model** first, then select your trusted official licensed `SMPL_NEUTRAL.pkl` and process the video. Never open arbitrary pickle files. A licensed model is not included.
+
+**Without a model:** the app tracks MediaPipe landmarks on CPU and exports hip-relative BODY25 positions and timestamps. These are not SMPL fits. Unobserved frames are identified and not filled with fake observations.
+
+**With a model:** the adapter passes the observations to the original `easymocap.pipeline.basic.smpl_from_keypoints3d` at `e6006fd3814d5f8ad45a7ce965beb9bcc90767f2`. The app previews fitted BODY25 joints and exports upstream SMPL JSON, BVH (centimeters, Y up), and the original observations. Predicted fitted joints are not labeled as directly observed.
+
+This is not the desktop detector stack or a port of the whole toolbox. One camera does not give trustworthy global travel, floor position, or exact hidden geometry. The preview is a skeleton, not a textured character. Hands and face fitting, real-time camera capture, multi-person tracking, and an on-device camera-calibration workflow are not included. The original calibrated multi-camera path remains under **Advanced tools** for an annotated dataset ZIP and licensed SMPL model.
 
 ## Build and verify
-On a Linux host with JDK 17, Android SDK Platform 34 and Build Tools 34.0.0, `uv`, `curl`, `git`, and `dpkg-deb`:
+
+On Linux with JDK 17, Android SDK 34 + Build Tools 34.0.0, `uv`, `ffmpeg`, `curl`, `git`, and `dpkg-deb`:
 ```sh
 bash android-upstream/prepare.sh runtime-build
-bash android-upstream/build_apk.sh runtime-build/guest.tar.gz UpstreamEasyMocap-x86_64-debug.apk x86_64
-bash android-upstream/test_emulator.sh UpstreamEasyMocap-x86_64-debug.apk evidence
+bash android-upstream/build_apk.sh runtime-build/guest.tar.gz MediumNocap-Studio-x86_64-debug.apk x86_64
+bash android-upstream/test_emulator.sh MediumNocap-Studio-x86_64-debug.apk evidence
 ```
-Build the runtime on a matching Linux aarch64 host for an `arm64-v8a` phone APK. APK assembly can run on Linux x86_64 with the resulting aarch64 tarball and the `arm64-v8a` argument. A successful build does not prove device execution.
 
-**Verify upstream runtime** runs the pinned upstream triangulator and L-BFGS, then runs the original two-view reconstruction and fitting script on a five-frame artificial dataset with generated model arrays. The test does not assert performance or real-person fit quality. `test_emulator.sh` installs the APK, disables network, drives the UI and collects the evidence JSON and logcat. It fails if the expected fitted frames or numeric outputs are absent.
+Prepare the ARM64 runtime on a Linux aarch64 host; assemble using the `arm64-v8a` option. GitHub Actions assembles both. The x86_64 emulator run turns on airplane mode, drives the app's batch process, imports an MP4 with the Android file picker, plays a skeleton preview, saves the ZIP through the Android picker, and calls the upstream fitting path with artificial model arrays. It does not validate motion quality with licensed weights or ARM64 phone performance. Debug APKs are signed with temporary keys unless a local `MOCAP_DEBUG_KEYSTORE` is supplied.
 
-## Source notices
-EasyMocap's included license is the upstream Project Registration License at that commit. Keep the notice and review its registration terms before using this build as part of an organization or distributing it. This preview is intended for personal evaluation. The SMPL model has separate terms.
+## Sources and licenses
 
-The launcher uses [Termux PRoot 5.1.107.105 source](https://github.com/termux/proot/tree/v5.1.107.105), [Termux build recipe](https://github.com/termux/termux-packages/tree/master/packages/proot), [libandroid-shmem source recipe](https://github.com/termux/termux-packages/tree/master/packages/libandroid-shmem) and [talloc source](https://www.samba.org/ftp/talloc/). The APK build script documents its ELF dependency-name adjustment. Linux libraries and Python packages are open-source dependencies; their respective licenses apply.
+- Original [EasyMocap](https://github.com/zju3dv/EasyMocap) license is included in the bundled runtime; review its project registration terms for organizational use. This APK is a personal evaluation build. SMPL weights have their own terms.
+- The [OpenCV Zoo](https://github.com/opencv/opencv_zoo/tree/48b10fa505aeb51fbd127fc60a5c660040e823b7/models) MediaPipe detector and pose ONNX models are pinned by commit and checksum, with their Apache licenses in the runtime.
+- Demo attribution: NASA photograph of Eileen Collins ([scikit-image astronaut sample](https://scikit-image.org/docs/0.25.x/api/skimage.data.html#skimage.data.astronaut)); no affiliation or endorsement. Animation is created at build time from the photo.
+- Android userspace uses [Termux PRoot source](https://github.com/termux/proot/tree/v5.1.107.105), [Termux PRoot recipe](https://github.com/termux/termux-packages/tree/master/packages/proot), [libandroid-shmem recipe](https://github.com/termux/termux-packages/tree/master/packages/libandroid-shmem), and [talloc](https://www.samba.org/ftp/talloc/). The APK build script documents its ELF dependency-name adjustment. Linux/Python dependencies retain their respective licenses.

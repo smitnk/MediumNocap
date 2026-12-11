@@ -47,7 +47,7 @@ dst.write_bytes(data.replace(old, b"libtalloc.so\0\0\0"))
 PY
 readelf -d "$jni/libmocap_proot.so" | grep -F '[libtalloc.so]'
 "$bt/aapt2" link -o "$work/base.apk" --manifest android/AndroidManifest.xml -I "$jar"
-javac --release 8 -classpath "$jar" -d "$work/classes" android/MainActivity.java
+javac --release 8 -classpath "$jar" -d "$work/classes" android/*.java
 # Java 8 source compatibility; app targets Android API 34.
 (cd "$work/classes"; jar cf "$work/classes.jar" .)
 "$bt/d8" --lib "$jar" --min-api 26 --output "$work/apk" "$work/classes.jar"

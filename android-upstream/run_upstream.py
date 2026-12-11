@@ -108,10 +108,19 @@ def main():
     fit = sub.add_parser("multiview")
     for key in ("dataset", "model", "output"):
         fit.add_argument(key, type=Path)
+    video = sub.add_parser("video")
+    video.add_argument("video", type=Path)
+    video.add_argument("output", type=Path)
+    video.add_argument("assets", type=Path)
+    video.add_argument("--model", type=Path)
+    video.add_argument("--demo", action="store_true")
+    verify_video = sub.add_parser("verify-video")
+    verify_video.add_argument("assets", type=Path)
+    verify_video.add_argument("output", type=Path)
     args = parser.parse_args()
     source = args.source.resolve(strict=True)
-    for key in ("dataset", "model", "output"):
-        if hasattr(args, key):
+    for key in ("dataset", "model", "output", "video", "assets"):
+        if getattr(args, key, None) is not None:
             setattr(args, key, getattr(args, key).absolute())
     sys.path.insert(0, str(source))
     os.chdir(source)
@@ -120,8 +129,14 @@ def main():
     os.environ["CUDA_VISIBLE_DEVICES"] = ""
     if args.mode == "verify":
         verify(args.output, source)
-    else:
+    elif args.mode == "multiview":
         multiview(args.dataset, args.model, args.output, source)
+    elif args.mode == "video":
+        from studio import process
+        process(args.video, args.output, args.assets, source, args.model, args.demo)
+    elif args.mode == "verify-video":
+        from studio import verify_video
+        verify_video(args.assets, args.output, source)
 
 
 if __name__ == "__main__":

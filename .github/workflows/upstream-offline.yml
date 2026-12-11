@@ -1,4 +1,4 @@
-name: Upstream EasyMocap Android
+name: MediumNocap Studio Android
 on:
   push:
     branches: [feat/upstream-easymocap-runtime]
@@ -22,7 +22,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6
-      - name: Build runtime and test the upstream two-camera pipeline on Linux
+      - name: Prepare build utilities
+        run: command -v ffmpeg || (sudo apt-get update && sudo apt-get install -y ffmpeg)
+      - name: Build runtime and test real MP4 tracking and upstream fitting on Linux
         run: bash android-upstream/prepare.sh runtime-build
       - uses: actions/upload-artifact@v4
         with:
@@ -59,11 +61,11 @@ jobs:
           test -x "$sdk"
           "$sdk" --licenses < <(yes) >/dev/null
           "$sdk" 'platforms;android-34' 'build-tools;34.0.0' 'platform-tools'
-          bash android-upstream/build_apk.sh runtime-build/guest.tar.gz UpstreamEasyMocap-${{ matrix.abi }}-debug.apk ${{ matrix.abi }}
+          bash android-upstream/build_apk.sh runtime-build/guest.tar.gz MediumNocap-Studio-${{ matrix.abi }}-debug.apk ${{ matrix.abi }}
       - uses: actions/upload-artifact@v4
         with:
-          name: UpstreamEasyMocap-${{ matrix.abi }}-debug
-          path: UpstreamEasyMocap-${{ matrix.abi }}-debug.apk
+          name: MediumNocap-Studio-${{ matrix.abi }}-debug
+          path: MediumNocap-Studio-${{ matrix.abi }}-debug.apk
       - uses: reactivecircus/android-emulator-runner@v2
         if: matrix.abi == 'x86_64'
         with:
@@ -74,7 +76,7 @@ jobs:
           disk-size: 6144M
           emulator-options: -no-snapshot -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
           disable-animations: true
-          script: bash android-upstream/test_emulator.sh UpstreamEasyMocap-x86_64-debug.apk emulator-evidence
+          script: bash android-upstream/test_emulator.sh MediumNocap-Studio-x86_64-debug.apk emulator-evidence
       - uses: actions/upload-artifact@v4
         if: always() && matrix.abi == 'x86_64'
         with:

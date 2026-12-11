@@ -22,5 +22,6 @@ uv pip install --python "$py" \
   'yacs==0.1.8' 'tqdm==4.67.1' 'termcolor==2.5.0' 'tabulate==0.9.0' \
   'joblib==1.4.2' 'pillow==11.2.1' 'ipdb==0.13.13' 'pyyaml==6.0.2' pip setuptools wheel
 uv pip install --python "$py" --no-build-isolation 'chumpy==0.70'
-OMP_NUM_THREADS=2 OPENBLAS_NUM_THREADS=2 EASYMOCAP_SOURCE="$out/source" "$py" -m unittest discover -s "$here/tests" -v
-"$here/pack_runtime.sh" "$out/source" "$out/venv" "$out/guest.tar.gz"
+"$here/prepare_studio_assets.sh" "$out/studio-assets"
+STUDIO_ASSETS="$out/studio-assets" PYTHONPATH="$here/tests" OMP_NUM_THREADS=2 OPENBLAS_NUM_THREADS=2 EASYMOCAP_SOURCE="$out/source" "$py" -m unittest discover -s "$here/tests" -v
+"$here/pack_runtime.sh" "$out/source" "$out/venv" "$out/guest.tar.gz" "$out/studio-assets"
