@@ -43,7 +43,6 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
-      - uses: android-actions/setup-android@v3
       - uses: actions/download-artifact@v4
         with:
           name: guest-${{ matrix.abi }}
@@ -56,7 +55,10 @@ jobs:
           sudo udevadm trigger --name-match=kvm
       - name: Build APK
         run: |
-          sdkmanager 'platforms;android-34' 'build-tools;34.0.0' 'platform-tools'
+          sdk=$(find "$ANDROID_HOME/cmdline-tools" -name sdkmanager -type f | sort -V | tail -1)
+          test -x "$sdk"
+          "$sdk" --licenses < <(yes) >/dev/null
+          "$sdk" 'platforms;android-34' 'build-tools;34.0.0' 'platform-tools'
           bash android-upstream/build_apk.sh runtime-build/guest.tar.gz UpstreamEasyMocap-${{ matrix.abi }}-debug.apk ${{ matrix.abi }}
       - uses: actions/upload-artifact@v4
         with:
