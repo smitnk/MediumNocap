@@ -141,10 +141,14 @@ def run():
     for label, rig in [("Sky Pilot","Sky_Pilot"), ("Elf","elf_character")]:
         tap(label, scroll=True)
         wait_log("CHARACTER_Ready " + rig, timeout=90)
-        tap("Play", scroll=True)
-        time.sleep(.7)
-        tap("Pause")
+        # UIAutomator waits for idle before dumping. The timeline updates
+        # continuously during playback, so reuse the same button coordinates.
+        xy = tap("Play", scroll=True)
+        time.sleep(1.2)
+        adb("shell", "input", "tap", *xy)
+        wait_node("Play")
         tap("Rotate view")
+        time.sleep(2)
         (out / (rig + ".png")).write_bytes(adb("exec-out", "screencap", "-p", binary=True))
     tap("Skeleton")
     xy = tap("Play", scroll=True)

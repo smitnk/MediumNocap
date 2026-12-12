@@ -11,9 +11,12 @@ key.position.set(3,5,5);
 scene.add(key,new HemisphereLight(0xfffaff,0xa2b5cd,1.9));
 
 function resize(){
-    if(!renderer || !innerHeight || !innerWidth) return;
-    renderer.setSize(innerWidth,innerHeight);
-    const aspect=innerWidth/innerHeight;
+    if(!renderer) return;
+    const {clientWidth:w,clientHeight:h}=renderer.domElement;
+    if(!w || !h) return;
+    // CSS fixes the canvas to the WebView. Resize only the backing buffer.
+    renderer.setSize(w,h,false);
+    const aspect=w/h;
     camera.right=radius*Math.max(1,aspect);
     camera.top=radius*Math.max(1,1/aspect);
     camera.left=-camera.right;
@@ -39,7 +42,7 @@ function dispose(root){
 
 function init(){
     renderer=new WebGLRenderer({antialias:true});
-    renderer.setPixelRatio(Math.min(devicePixelRatio,2));
+    renderer.setPixelRatio(1);
     renderer.outputColorSpace=SRGBColorSpace;
     renderer.setClearColor(0x101820);
     const canvas=renderer.domElement;
@@ -53,6 +56,7 @@ function init(){
         draw();
     };
     window.addEventListener('resize',resize);
+    if(window.ResizeObserver) new ResizeObserver(resize).observe(canvas);
 }
 
 window.selectRig=async name=>{
@@ -138,3 +142,13 @@ function draw(){
 }
 window.turn=()=>{yaw+=Math.PI/4;draw()};
 window.setPose=joints=>{pose=joints;draw()};
+
+// Coalesce Android timeline updates when software WebGL is slower than playback.
+let pending=false;
+window.queuePose=joints=>{
+    pose=joints;
+    if(!pending){
+        pending=true;
+        requestAnimationFrame(()=>{pending=false;draw()});
+    }
+};

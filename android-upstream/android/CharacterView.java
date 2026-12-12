@@ -62,7 +62,7 @@ final class CharacterView extends WebView {
     }
     void pose(JSONArray points){
         joints=points;
-        if(ready)evaluateJavascript("setPose("+points+")",null);
+        if(ready)evaluateJavascript("queuePose("+points+")",null);
     }
     void rotate(){if(ready)evaluateJavascript("turn()",null);}
 }
