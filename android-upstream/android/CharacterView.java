@@ -10,7 +10,7 @@ import org.json.JSONObject;
 /** A local origin for the bundled viewer. No JS bridge, file access or remote requests. */
 final class CharacterView extends WebView {
     private static final String ORIGIN="https://studio.invalid/";
-    private boolean ready;
+    private boolean ready,live;
     private String rig;
     private JSONArray joints;
 
@@ -60,9 +60,11 @@ final class CharacterView extends WebView {
         if(ready && rig!=null)evaluateJavascript("selectRig("+JSONObject.quote(name)+");void 0",null);
         pose(points);
     }
+    void liveMode(){live=true;}
     void pose(JSONArray points){
         joints=points;
-        if(ready)evaluateJavascript("queuePose("+points+")",null);
+        // A waiting live camera displays the neutral rig. A missing file frame stays blank.
+        if(ready)evaluateJavascript("queuePose("+(live&&points==null?"undefined":points)+")",null);
     }
     void rotate(){if(ready)evaluateJavascript("turn()",null);}
 }

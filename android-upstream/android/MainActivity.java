@@ -76,8 +76,13 @@ public final class MainActivity extends Activity {
         scroll.addView(screen);
         label(screen,"MEDIUMNOCAP  /  OFFLINE STUDIO",12,ACCENT,true);
         label(screen,"Capture motion",29,TEXT,true);
-        label(screen,"One MP4. One person. No server.",14,DIM,false);
+        label(screen,"One person. Live camera or MP4. Fully offline.",14,DIM,false);
 
+        primary(add(screen,"Live camera",v->{
+            if(checkSelfPermission(android.Manifest.permission.CAMERA)==android.content.pm.PackageManager.PERMISSION_GRANTED)
+                openLive();
+            else requestPermissions(new String[]{android.Manifest.permission.CAMERA},100);
+        }));
         LinearLayout input=card(screen);
         label(input,"1  •  Choose a video",18,TEXT,true);
         videoLabel=label(input,"No video selected",13,DIM,false);
@@ -420,26 +425,66 @@ public final class MainActivity extends Activity {
         } finally {modelFile.delete();}
     }
 
+    @Override public void onRequestPermissionsResult(int code,String[] permissions,int[] grants){
+        super.onRequestPermissionsResult(code,permissions,grants);
+        if(code!=100)return;
+        if(grants.length>0 && grants[0]==android.content.pm.PackageManager.PERMISSION_GRANTED)openLive();
+        else Toast.makeText(this,"Enable Camera in app permissions to use live mode. MP4 still works.",Toast.LENGTH_LONG).show();
+    }
+
+    private boolean foreground,liveReady;
+    private void launchIfReady(){
+        if(foreground && liveReady && !disposed && !isFinishing()){
+            liveReady=false;
+            startActivity(new Intent(this,LiveActivity.class));
+        }
+    }
+    @Override protected void onResume(){
+        super.onResume();
+        foreground=true;
+        launchIfReady();
+    }
+    private void openLive(){
+        show("Preparing offline camera…");
+        submit(()->{
+            installRuntime();
+            try(InputStream script=getAssets().open("live.py")){
+                Files.copy(script,new File(job,"live.py").toPath(),java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+            }
+            show("Camera ready");
+            runOnUiThread(()->{
+                liveReady=true;launchIfReady();
+            });
+        });
+    }
+
     private void upstream(String... args) throws Exception {
-        File libs=new File(getApplicationInfo().nativeLibraryDir);
+        List<String> opts=new ArrayList<>(Arrays.asList("/opt/run_upstream.py","--source","/opt/easymocap"));
+        Collections.addAll(opts,args);
+        command(runtime(this,opts));
+    }
+
+    static ProcessBuilder runtime(android.content.Context context,List<String> options) throws IOException {
+        File job=new File(context.getFilesDir(),"work"),guest=new File(context.getFilesDir(),"guest-studio-v2");
+        File libs=new File(context.getApplicationInfo().nativeLibraryDir);
         File exe=new File(libs,"libmocap_proot.so");
         if(!exe.canExecute())throw new IOException("Runtime not packaged for "+Build.SUPPORTED_ABIS[0]);
         List<String> cmd=new ArrayList<>(Arrays.asList(exe.getPath(),"-r",guest.getPath(),"-w","/work",
             "-b","/dev","-b","/proc","-b",job.getAbsolutePath()+":/work",
-            "/opt/python/bin/python3.11","-B","/opt/run_upstream.py","--source","/opt/easymocap"));
-        Collections.addAll(cmd,args);
+            "/opt/python/bin/python3.11","-B"));
+        cmd.addAll(options);
         ProcessBuilder pb=new ProcessBuilder(cmd);
         Map<String,String> env=pb.environment();
         env.put("LD_LIBRARY_PATH",libs.getPath());
         env.put("PROOT_LOADER",new File(libs,"libmocap_loader.so").getPath());
         env.put("PROOT_NO_SECCOMP","1");
-        env.put("PROOT_TMP_DIR",getCacheDir().getPath());
+        env.put("PROOT_TMP_DIR",context.getCacheDir().getPath());
         env.put("HOME","/tmp");
         env.put("TMPDIR","/tmp");
         env.put("PYTHONNOUSERSITE","1");
         env.put("OPENBLAS_NUM_THREADS","2");
         env.put("OMP_NUM_THREADS","2");
-        command(pb);
+        return pb;
     }
     private void command(ProcessBuilder pb) throws Exception {
         if(disposed)throw new IOException("Activity closed");
@@ -503,6 +548,7 @@ public final class MainActivity extends Activity {
         }
     }
     @Override protected void onPause(){
+        foreground=false;
         stopPlayback();
         super.onPause();
     }

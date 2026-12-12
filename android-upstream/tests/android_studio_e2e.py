@@ -177,6 +177,23 @@ def run():
     assert fitting["fit_function"] == "easymocap.pipeline.basic.smpl_from_keypoints3d"
     assert fitting["fitted_frames"] == fitting["bvh_frames"] >= 5
     (out / "fit-evidence.json").write_text(json.dumps(fitting, indent=2))
+    clear_top()
+    clear_log()
+    adb("shell","pm","grant",PKG,"android.permission.CAMERA")
+    tap("Live camera")
+    wait_log("LIVE_FRAME front",timeout=90)
+    wait_log("CHARACTER_Ready Sky_Pilot",timeout=60)
+    (out / "live-pilot.png").write_bytes(adb("exec-out","screencap","-p",binary=True))
+    tap("Elf")
+    wait_log("CHARACTER_Ready elf_character",timeout=60)
+    tap("Flip camera")
+    wait_log("LIVE_FRAME back",timeout=90)
+    tap("Rotate")
+    time.sleep(1)
+    (out / "live-elf.png").write_bytes(adb("exec-out","screencap","-p",binary=True))
+    tap("Stop camera")
+    wait_node("Live camera")
+    assert json.loads(read_app("files/work/preview.json")) == report
     print(json.dumps({"video": data, "fit": fitting}, indent=2))
 
 

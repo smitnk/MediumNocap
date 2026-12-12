@@ -1,6 +1,12 @@
 # MediumNocap Studio · upstream EasyMocap offline on Android
 
-The Studio APK installs alongside the earlier preview. One person, one phone video, no PC, no cloud and no Internet permission.
+The Studio APK installs alongside the earlier preview. One person, one phone camera or video, no PC, no cloud and no Internet permission.
+
+## Live camera
+
+Tap **Live camera** on the home screen and allow Camera access. The first launch extracts the bundled runtime. Set the phone where your whole body is visible. **Sky Pilot** starts selected. Choose **Elf** to change characters, **Rotate** to orbit the model, or **Flip camera** to switch between available cameras. Turn the phone sideways for side-by-side views. **Stop camera** returns to your previous clip. Camera access stops when the activity pauses.
+
+The character rests when no person is detected. The camera preview can run faster than pose estimation. Studio requests a fresh NV21 frame after each inference, rotates it into display orientation, and reuses the offline OpenCV Zoo detectors and BODY25 conversion. Front camera and rig views are mirrored together. This mode previews motion only, with no video recording, saving of camera frames, microphone, SMPL fitting or live export. Use MP4 processing for saved motion.
 
 ## Use it
 
@@ -13,7 +19,7 @@ The Studio APK installs alongside the earlier preview. One person, one phone vid
 
 **With a model:** the adapter passes the observations to the original `easymocap.pipeline.basic.smpl_from_keypoints3d` at `e6006fd3814d5f8ad45a7ce965beb9bcc90767f2`. The app previews fitted BODY25 joints and exports upstream SMPL JSON, BVH (centimeters, Y up), and the original observations. Predicted fitted joints are not labeled as directly observed.
 
-This is not the desktop detector stack or a port of the whole toolbox. One camera does not give trustworthy global travel, floor position, or exact hidden geometry. The character preview maps BODY25 directions onto the two supplied rigs. Joints with missing endpoints retain their local rest rotations. Feet and hands follow their parent limbs. Character skinning is preview-only. The ZIP contains motion data and does not contain the GLBs. Hands and face fitting, real-time camera capture, multi-person tracking, and an on-device camera-calibration workflow are not included. The original calibrated multi-camera path remains under **Advanced tools** for an annotated dataset ZIP and licensed SMPL model.
+This is not the desktop detector stack or a port of the whole toolbox. One camera does not give trustworthy global travel, floor position, or exact hidden geometry. The character preview maps BODY25 directions onto the two supplied rigs. Joints with missing endpoints retain their local rest rotations. Feet and hands follow their parent limbs. Character skinning is preview-only. The ZIP contains motion data and does not contain the GLBs. Hands and face fitting, multi-person tracking, and an on-device camera-calibration workflow are not included. The original calibrated multi-camera path remains under **Advanced tools** for an annotated dataset ZIP and licensed SMPL model.
 
 ## Build and verify
 

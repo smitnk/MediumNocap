@@ -77,7 +77,7 @@ jobs:
           target: default
           profile: pixel_4
           disk-size: 6144M
-          emulator-options: -no-snapshot -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
+          emulator-options: -camera-front emulated -camera-back emulated -no-snapshot -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
           disable-animations: true
           script: bash android-upstream/test_emulator.sh MediumNocap-Studio-x86_64-debug.apk emulator-evidence
       - uses: actions/upload-artifact@v4
