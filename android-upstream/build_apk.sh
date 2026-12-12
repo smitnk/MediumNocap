@@ -52,6 +52,7 @@ javac --release 8 -classpath "$jar" -d "$work/classes" android/*.java
 (cd "$work/classes"; jar cf "$work/classes.jar" .)
 "$bt/d8" --lib "$jar" --min-api 26 --output "$work/apk" "$work/classes.jar"
 cp "$guest" "$work/apk/assets/guest.tar.gz"
+bash build_viewer.sh "$work/apk/assets/viewer"
 (cd "$work/apk"; zip -q -0 -r "$work/base.apk" classes.dex assets lib)
 "$bt/zipalign" -f -p 4 "$work/base.apk" "$work/aligned.apk"
 key=${MOCAP_DEBUG_KEYSTORE:-"$work/debug.keystore"}

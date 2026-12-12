@@ -38,6 +38,9 @@ public final class MainActivity extends Activity {
     private TextView hint;
     private ProgressBar busy;
     private MotionView motion;
+    private CharacterView character;
+    private org.json.JSONArray frames;
+    private Button skeleton, pilot, elf;
     private SeekBar seek;
     private Uri video;
     private File studioZip;
@@ -101,6 +104,11 @@ public final class MainActivity extends Activity {
         previewPanel=card(screen);
         label(previewPanel,"3  •  Preview and export",18,TEXT,true);
         summary=label(previewPanel,"No processed clip yet",13,DIM,false);
+        LinearLayout rigs=row(previewPanel);
+        skeleton=add(rigs,"Skeleton",v->selectRig(null));
+        pilot=add(rigs,"Sky Pilot",v->selectRig("Sky_Pilot"));
+        elf=add(rigs,"Elf",v->selectRig("elf_character"));
+        primary(skeleton);
         motion=new MotionView(this);
         motion.setContentDescription("Motion preview. Drag to rotate.");
         previewPanel.addView(motion,new LinearLayout.LayoutParams(-1,dp(230)));
@@ -112,12 +120,12 @@ public final class MainActivity extends Activity {
             public void onStartTrackingTouch(SeekBar bar){stopPlayback();}
             public void onStopTrackingTouch(SeekBar bar){}
             public void onProgressChanged(SeekBar bar,int f,boolean user){
-                currentFrame=f;motion.frame(f);timeline.setText(motion.timeLabel(f));
+                currentFrame=f;motion.frame(f);if(character!=null)character.pose(points());timeline.setText(motion.timeLabel(f));
             }
         });
         LinearLayout playerControls=row(previewPanel);
         play=add(playerControls,"Play",v->togglePlayback());
-        orbit=add(playerControls,"Rotate view",v->motion.rotate());
+        orbit=add(playerControls,"Rotate view",v->{if(character==null)motion.rotate();else character.rotate();});
         export=add(previewPanel,"Export motion ZIP",v->saveTo(SAVE_STUDIO,"MediumNocap-motion.zip"));
         primary(export);
         hint=label(previewPanel,"Landmarks export: timestamped BODY25 JSON. SMPL fit also exports BVH.",12,DIM,false);
@@ -180,6 +188,7 @@ public final class MainActivity extends Activity {
         process.setEnabled(enabled&&video!=null);
         export.setEnabled(enabled&&studioZip.isFile());
         play.setEnabled(enabled&&motion.count()>1);
+        for(Button button:new Button[]{skeleton,pilot,elf})button.setEnabled(enabled&&motion.count()>0);
         orbit.setEnabled(enabled&&motion.count()>0);
         seek.setEnabled(enabled&&motion.count()>1);
         forgetModel.setEnabled(enabled&&model!=null);
@@ -246,16 +255,52 @@ public final class MainActivity extends Activity {
         });return;}
         refresh(true);
     }
+    private org.json.JSONArray points(){
+        JSONObject frame=frames==null?null:frames.optJSONObject(currentFrame);
+        return frame==null?null:frame.optJSONArray("joints");
+    }
+    private void releaseCharacter(){
+        if(character!=null){
+            previewPanel.removeView(character);
+            character.destroy();
+            character=null;
+        }
+        motion.setVisibility(View.VISIBLE);
+    }
+    private void selectRig(String name){
+        if(name==null)releaseCharacter();
+        else{
+            try{
+                if(character==null){
+                    character=new CharacterView(this);
+                    previewPanel.addView(character,previewPanel.indexOfChild(motion)+1,
+                        new LinearLayout.LayoutParams(-1,dp(230)));
+                    motion.setVisibility(View.GONE);
+                }
+                character.select(name,points());
+            }catch(RuntimeException e){
+                releaseCharacter();
+                show("Character preview needs Android System WebView. Skeleton is available.");
+                name=null;
+            }
+        }
+        for(Button b:new Button[]{skeleton,pilot,elf}){
+            b.setBackground(background(0xff304253,11));b.setTextColor(TEXT);
+        }
+        primary(name==null?skeleton:"Sky_Pilot".equals(name)?pilot:elf);
+    }
     private void stopPlayback(){playing=false;ui.removeCallbacks(player);if(play!=null)play.setText("Play");}
     private void togglePlayback(){
         if(playing){stopPlayback();return;}
-        playing=true;play.setText("Pause");ui.post(player);
+        playing=true;play.setText("Pause");ui.postDelayed(player,motion.interval(currentFrame));
     }
     private void showPreview(JSONObject result) throws org.json.JSONException {
         stopPlayback();
-        motion.load(result.getJSONArray("frames"),result.optDouble("fps",12));
+        frames=result.getJSONArray("frames");
+        motion.load(frames,result.optDouble("fps",12));
         seek.setMax(Math.max(0,motion.count()-1));
         seek.setProgress(0);currentFrame=0;motion.frame(0);timeline.setText(motion.timeLabel(0));
+        if(character!=null)character.pose(points());
         boolean smpl="smpl".equals(result.optString("mode"));
         summary.setText((result.optBoolean("demo")?"Demo · ":"")+
             (smpl?"EasyMocap fitted body":"Detected landmarks (not SMPL)")+" · "+
@@ -457,7 +502,12 @@ public final class MainActivity extends Activity {
             Files.copy(node.toPath(),out);out.closeEntry();
         }
     }
+    @Override protected void onPause(){
+        stopPlayback();
+        super.onPause();
+    }
     @Override protected void onDestroy(){
+        releaseCharacter();
         disposed=true;
         stopPlayback();
         Process p=active;if(p!=null)p.destroy();

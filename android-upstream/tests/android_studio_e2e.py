@@ -138,6 +138,15 @@ def run():
         {"fixture": "180-degree rotation of bundled NASA photo demo",
          "inverted_frames": inverted, "sampled_frames": report["totalFrames"]}, indent=2))
     wait_node("Detected landmarks (not SMPL)", exact=False, scroll=True)
+    for label, rig in [("Sky Pilot","Sky_Pilot"), ("Elf","elf_character")]:
+        tap(label, scroll=True)
+        wait_log("CHARACTER_Ready " + rig, timeout=90)
+        tap("Play", scroll=True)
+        time.sleep(.7)
+        tap("Pause")
+        tap("Rotate view")
+        (out / (rig + ".png")).write_bytes(adb("exec-out", "screencap", "-p", binary=True))
+    tap("Skeleton")
     xy = tap("Play", scroll=True)
     time.sleep(.55)
     adb("shell", "input", "tap", *xy)

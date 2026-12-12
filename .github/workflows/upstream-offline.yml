@@ -1,7 +1,7 @@
 name: MediumNocap Studio Android
 on:
   push:
-    branches: [feat/upstream-easymocap-runtime]
+    branches: [feat/upstream-easymocap-runtime, feat/studio-character-preview]
   workflow_dispatch:
 
 permissions:
