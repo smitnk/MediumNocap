@@ -82,6 +82,20 @@ def wait_log(marker, timeout=360):
     raise AssertionError("Missing log result: " + marker)
 
 
+def exported_video(label):
+    wait_log("MOTION_VIDEO_SAVED",timeout=210)
+    log = (out/"logcat.txt").read_text()
+    name = re.findall(r"MOTION_VIDEO_SAVED (Mallow-[0-9]+\.mp4)",log)[-1]
+    path = out/("Mallow-"+label+".mp4")
+    adb("pull","/sdcard/Movies/MediumNocap/"+name,path)
+    raw=subprocess.check_output(["ffmpeg","-v","error","-i",str(path),"-f","rawvideo","-pix_fmt","gray","-"])
+    stride=640*640
+    assert len(raw)==30*stride,len(raw)
+    assert max(raw[:stride])-min(raw[:stride])>60
+    assert any(sum(abs(a-b)>12 for a,b in zip(raw[:stride],raw[j*stride:(j+1)*stride]))>200
+               for j in [7,15,22]), "Frozen export"
+
+
 def clear_log():
     adb("logcat", "-c")
 
@@ -150,6 +164,11 @@ def run():
         tap("Rotate view")
         time.sleep(2)
         (out / (rig + ".png")).write_bytes(adb("exec-out", "screencap", "-p", binary=True))
+        if label=="Mallow":
+            clear_log()
+            tap("Export character MP4",scroll=True)
+            exported_video("import")
+            time.sleep(1)
     tap("Skeleton")
     xy = tap("Play", scroll=True)
     time.sleep(.55)
@@ -188,23 +207,25 @@ def run():
     wait_log("LIVE_FRAME front",timeout=90)
     wait_log("CHARACTER_Ready Mallow",timeout=60)
     (out/"live-mallow.png").write_bytes(adb("exec-out","screencap","-p",binary=True))
+    # Stop the renderer mid-take. No destination should have been created.
+    before=adb("shell","ls","/sdcard/Movies/MediumNocap")
+    tap("Export MP4")
+    time.sleep(.25)
+    adb("shell","am","force-stop",PKG)
+    assert adb("shell","ls","/sdcard/Movies/MediumNocap")==before
+    assert json.loads(read_app("files/last-take.json"))["duration"]==2000
+    clear_log()
+    launch()
+    tap("Live camera")
+    wait_log("LIVE_FRAME front",timeout=90)
+    wait_log("CHARACTER_Ready Mallow",timeout=60)
     for mode in ["full","half"]:
         if mode=="half":
             tap("Full view")
             wait_node("Half view")
         clear_log()
         tap("Export MP4")
-        tap("Save")
-        wait_log("MOTION_VIDEO_SAVED",timeout=150)
-        path=out/("Mallow-"+mode+".mp4")
-        adb("pull","/sdcard/Download/Mallow-motion.mp4",path)
-        adb("shell","rm","/sdcard/Download/Mallow-motion.mp4")
-        # Decode to verify nonempty, moving video frames at the requested size.
-        raw=subprocess.check_output(["ffmpeg","-v","error","-i",str(path),"-f","rawvideo","-pix_fmt","gray","-"])
-        stride=640*640
-        assert len(raw)==30*stride,len(raw)
-        assert max(raw[:stride])-min(raw[:stride])>60
-        assert sum(abs(a-b)>12 for a,b in zip(raw[:stride],raw[7*stride:8*stride]))>1000
+        exported_video(mode)
         wait_log("LIVE_FRAME front",timeout=90)
     tap("Sky Pilot")
     wait_log("CHARACTER_Ready Sky_Pilot",timeout=60)

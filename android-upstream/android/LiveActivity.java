@@ -27,7 +27,8 @@ public final class LiveActivity extends Activity implements TextureView.SurfaceT
     private CharacterView viewer;
     private TextView status;
     private Button pilot,elf,mallow,flip,crop,record,export,rotate;
-    private boolean half,exporting,choosing;
+    private boolean half,exporting;
+    private MotionVideo movie;
     private String rig;
     private JSONArray capture;
     private long start;
@@ -107,6 +108,7 @@ public final class LiveActivity extends Activity implements TextureView.SurfaceT
         LinearLayout tools=new LinearLayout(this);root.addView(tools);
         record=button(tools,"Record",v->{
             if(capture!=null){stopTake();return;}
+            if(!viewer.loaded()){notice("Waiting for character");return;}
             if(joints==null){notice("Waiting for a person. Step into frame.");return;}
             capture=new JSONArray();
             start=SystemClock.elapsedRealtime();
@@ -115,9 +117,23 @@ public final class LiveActivity extends Activity implements TextureView.SurfaceT
             controls();
         });
         export=button(tools,"Export MP4",v->{
-            choosing=true;
-            startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
-                .setType("video/mp4").putExtra(Intent.EXTRA_TITLE,rig+"-motion.mp4"),70);
+            if(!viewer.loaded()){notice("Wait for the character to finish loading");return;}
+            exporting=true;
+            closeCamera();
+            viewer.setEnabled(false);
+            controls();
+            setRequestedOrientation(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LOCKED);
+            status.setText("Preparing MP4…");
+            inference.execute(()->{
+                try{
+                    JSONObject take=new JSONObject(new String(Files.readAllBytes(saved.toPath()),"UTF-8"));
+                    runOnUiThread(()->{
+                        if(isFinishing()||isDestroyed())return;
+                        movie=new MotionVideo(this,viewer);
+                        movie.save(take,status::setText,this::finishMovie);
+                    });
+                }catch(Exception e){runOnUiThread(()->finishMovie("Unable to read the take"));}
+            });
         });
         setContentView(root);
         half=state!=null&&state.getBoolean("half");
@@ -153,7 +169,7 @@ public final class LiveActivity extends Activity implements TextureView.SurfaceT
         try{
             if(frames.length()<2){notice("Too short. Hold the pose longer.");return;}
             JSONObject take=new JSONObject().put("duration",Math.min(60000,SystemClock.elapsedRealtime()-start))
-                .put("frames",frames).put("mirror",front);
+                .put("frames",frames).put("filtered",true).put("mirror",front).put("half",half);
             File temp=new File(getFilesDir(),"take.tmp");
             Files.write(temp.toPath(),take.toString().getBytes("UTF-8"));
             Files.move(temp.toPath(),saved.toPath(),StandardCopyOption.REPLACE_EXISTING);
@@ -161,26 +177,24 @@ public final class LiveActivity extends Activity implements TextureView.SurfaceT
         }catch(Exception e){notice("Could not save take. Check free space.");}
         finally{controls();}
     }
+    private void finishMovie(String message){
+        if(isDestroyed())return;
+        exporting=false;movie=null;viewer.setEnabled(true);controls();
+        openCamera();notice(message);
+        Toast.makeText(this,message,Toast.LENGTH_LONG).show();
+        setRequestedOrientation(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED);
+    }
+    @Override public void onBackPressed(){
+        if(exporting)Toast.makeText(this,"Please wait for export to finish",Toast.LENGTH_SHORT).show();
+        else super.onBackPressed();
+    }
     @Override protected void onActivityResult(int code,int result,Intent data){
         super.onActivityResult(code,result,data);
-        if(code!=70)return;
-        choosing=false;
-        if(result!=RESULT_OK || data==null || data.getData()==null){openCamera();return;}
-        try{
-            JSONObject take=new JSONObject(new String(Files.readAllBytes(saved.toPath()),"UTF-8"));
-            exporting=true;
-            closeCamera();
-            viewer.setEnabled(false);
-            controls();
-            setRequestedOrientation(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LOCKED);
-            new MotionVideo(this,viewer).save(data.getData(),take,status::setText,message->{
-                exporting=false;viewer.setEnabled(true);controls();openCamera();notice(message);
-                setRequestedOrientation(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED);
-            });
-        }catch(Exception e){exporting=false;controls();notice("Unable to read the take");}
+        if(code==MotionVideo.SAVE_COPY && movie!=null)
+            movie.destination(result==RESULT_OK && data!=null?data.getData():null);
     }
     @Override protected void onSaveInstanceState(Bundle state){
-        state.putString("rig",rig);state.putBoolean("cameraPicker",choosing);
+        state.putString("rig",rig);
         state.putBoolean("half",half);state.putInt("camera",cameraId);
         super.onSaveInstanceState(state);
     }
@@ -194,7 +208,7 @@ public final class LiveActivity extends Activity implements TextureView.SurfaceT
         preview.setTransform(m);
     }
     private void openCamera(){
-        if(exporting||choosing||!resumed||camera!=null||!preview.isAvailable())return;
+        if(exporting||!resumed||camera!=null||!preview.isAvailable())return;
         if(cameraId<0){status.setText("No camera available. Use MP4 instead.");return;}
         try{
             Camera.CameraInfo info=new Camera.CameraInfo();
@@ -250,8 +264,7 @@ public final class LiveActivity extends Activity implements TextureView.SurfaceT
         BufferedReader results;
         OutputStream input;
         boolean first=true;
-        JSONArray previous;
-        long lastSeen;
+        final PoseFilter filter=new PoseFilter();
         Session(int w,int h,int degrees){this.w=w;this.h=h;this.degrees=degrees;}
         void request(){
             if(closed||camera==null)return;
@@ -285,25 +298,17 @@ public final class LiveActivity extends Activity implements TextureView.SurfaceT
                 }while(!line.startsWith("POSE "));
                 JSONArray pose=line.equals("POSE null")?null:new JSONArray(line.substring(5));
                 long now=SystemClock.elapsedRealtime();
-                if(pose!=null && previous!=null && now-lastSeen<250){
-                    double alpha=1-Math.exp(-(now-lastSeen)/55.0);
-                    for(int i=0;i<pose.length();i++){
-                        JSONArray a=previous.getJSONArray(i),b=pose.getJSONArray(i);
-                        if(a.getDouble(3)<.3||b.getDouble(3)<.3)continue;
-                        for(int k=0;k<3;k++)b.put(k,a.getDouble(k)*(1-alpha)+b.getDouble(k)*alpha);
-                    }
-                }
-                previous=pose;lastSeen=now;
+                JSONArray stable=filter.sample(pose,now);
                 runOnUiThread(()->{
                     if(closed)return;
                     if(first){
                         Log.i("UpstreamEasyMocap","LIVE_FRAME "+(front?"front":"back"));
                         first=false;
                     }
-                    joints=pose;
-                    viewer.pose(pose);
-                    append(pose);
-                    String label=pose==null?(half?"Show head, shoulders and waist":"Step back so your whole body is visible"):"Tracking • Offline";
+                    joints=stable;
+                    if(stable!=null)viewer.pose(stable);
+                    append(stable);
+                    String label=stable==null?(half?"Show head, shoulders and waist":"Step back so your whole body is visible"):"Tracking • Offline";
                     if(capture==null && SystemClock.elapsedRealtime()>until && !label.contentEquals(status.getText()))status.setText(label);
                     request();
                 });

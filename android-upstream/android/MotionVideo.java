@@ -30,36 +30,107 @@ final class MotionVideo {
         this.activity=activity;this.viewer=viewer;
     }
 
-    void save(Uri uri,JSONObject take,Consumer<String> progress,Consumer<String> done){
+    static final int SAVE_COPY=178;
+    private Consumer<String> completion;
+    private File prepared;
+    private String name;
+
+    private void complete(String message){
+        activity.runOnUiThread(()->{
+            if(!activity.isDestroyed()){
+                viewer.evaluateJavascript("finishExport()",null);
+                completion.accept(message);
+            }
+        });
+    }
+    private void release(){
+        if(codec!=null)try{codec.release();}catch(Exception ignored){}
+        if(mux!=null)try{mux.release();}catch(Exception ignored){}
+        codec=null;mux=null;track=-1;
+    }
+    private void chooseDestination(){
+        activity.runOnUiThread(()->{
+            if(activity.isFinishing()||activity.isDestroyed())return;
+            try{
+                android.content.Intent pick=new android.content.Intent(android.content.Intent.ACTION_CREATE_DOCUMENT)
+                    .addCategory(android.content.Intent.CATEGORY_OPENABLE).setType("video/mp4")
+                    .putExtra(android.content.Intent.EXTRA_TITLE,name);
+                activity.startActivityForResult(pick,SAVE_COPY);
+            }catch(RuntimeException e){complete("Cannot open the save dialog. Your take is retained.");}
+        });
+    }
+    void destination(Uri uri){
+        if(uri==null){complete("Save cancelled. Your take is retained.");return;}
         new Thread(()->{
-            String message="MP4 saved";
+            try{
+                VideoStore.copyVerified(activity.getContentResolver(),uri,prepared);
+                prepared.delete();
+                complete("MP4 saved and verified");
+            }catch(Exception e){
+                Log.e("UpstreamEasyMocap","Copy failed",e);
+                complete("Could not verify the copy. Retry export to local storage.");
+            }
+        },"SaveMovie").start();
+    }
+
+    void save(JSONObject take,Consumer<String> progress,Consumer<String> done){
+        completion=done;
+        name=viewer.videoName()+"-"+System.currentTimeMillis()+".mp4";
+        new Thread(()->{
             File file=null;
             try{
                 file=File.createTempFile("motion-",".mp4",activity.getCacheDir());
-                encode(file,take,progress);
-                try(OutputStream out=activity.getContentResolver().openOutputStream(uri,"wt")){
-                    if(out==null)throw new IOException("No output stream");
-                    Files.copy(file.toPath(),out);
+                if(!take.optBoolean("filtered")){
+                    take.put("frames",PoseFilter.track(take.getJSONArray("frames")));
+                    take.put("filtered",true);
                 }
-                Log.i("UpstreamEasyMocap","MOTION_VIDEO_SAVED");
+                // Some vendor encoders do not support writable flexible YUV images.
+                java.util.List<String> encoders=new java.util.ArrayList<>();
+                encoders.add(null);
+                for(MediaCodecInfo c:new MediaCodecList(MediaCodecList.REGULAR_CODECS).getCodecInfos()){
+                    if(c.isEncoder() && java.util.Arrays.asList(c.getSupportedTypes()).contains("video/avc")
+                            && (c.getName().startsWith("c2.android.") || c.getName().startsWith("OMX.google.")))
+                        encoders.add(c.getName());
+                }
+                for(int i=0;i<encoders.size();i++){
+                    try{
+                        int count;
+                        try{count=encode(file,take,progress,encoders.get(i));}finally{release();}
+                        VideoStore.validate(file,count);
+                        break;
+                    }catch(Exception ex){
+                        if(i+1==encoders.size()||activity.isFinishing()||activity.isDestroyed()||
+                           ex instanceof TimeoutException)throw ex;
+                        Log.w("UpstreamEasyMocap","Retrying with software AVC",ex);
+                        activity.runOnUiThread(()->viewer.evaluateJavascript("finishExport()",null));
+                        try(FileOutputStream reset=new FileOutputStream(file)){reset.flush();}
+                    }
+                }
+                if(activity.isFinishing()||activity.isDestroyed())return;
+                prepared=new File(activity.getFilesDir(),"verified-motion.mp4");
+                Files.move(file.toPath(),prepared.toPath(),java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+                if(android.os.Build.VERSION.SDK_INT>=29){
+                    try{
+                        VideoStore.publish(activity.getContentResolver(),prepared,name);
+                        Log.i("UpstreamEasyMocap","MOTION_VIDEO_SAVED "+name);
+                        prepared.delete();
+                        complete("Saved to Movies/MediumNocap/"+name);
+                        return;
+                    }catch(Exception e){
+                        Log.w("UpstreamEasyMocap","Could not publish. Choose another folder",e);
+                    }
+                }
+                chooseDestination();
             }catch(Exception e){
                 Log.e("UpstreamEasyMocap","MP4 export failed",e);
-                message="Export failed. "+e.getMessage();
+                complete("Export failed. Take retained. "+e.getMessage());
             }finally{
-                if(codec!=null)try{codec.release();}catch(Exception ignored){}
-                if(mux!=null)try{mux.release();}catch(Exception ignored){}
                 if(file!=null)file.delete();
             }
-            String result=message;
-            activity.runOnUiThread(()->{
-                if(activity.isDestroyed())return;
-                viewer.evaluateJavascript("finishExport()",null);
-                done.accept(result);
-            });
         },"MocapMovie").start();
     }
 
-    private void encode(File file,JSONObject take,Consumer<String> progress) throws Exception{
+    private int encode(File file,JSONObject take,Consumer<String> progress,String encoder) throws Exception{
         JSONArray frames=take.getJSONArray("frames");
         int duration=take.getInt("duration");
         if(frames.length()==0||duration<=0||duration>61000)throw new IOException("Invalid take");
@@ -68,7 +139,7 @@ final class MotionVideo {
         format.setInteger(MediaFormat.KEY_FRAME_RATE,FPS);
         format.setInteger(MediaFormat.KEY_I_FRAME_INTERVAL,1);
         format.setInteger(MediaFormat.KEY_BIT_RATE,3000000);
-        codec=MediaCodec.createEncoderByType("video/avc");
+        codec=encoder==null?MediaCodec.createEncoderByType("video/avc"):MediaCodec.createByCodecName(encoder);
         codec.configure(format,null,null,MediaCodec.CONFIGURE_FLAG_ENCODE);
         codec.start();
         mux=new MediaMuxer(file.getPath(),MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4);
@@ -105,6 +176,7 @@ final class MotionVideo {
         }
         if(track<0)throw new IOException("No video track");
         mux.stop();
+        return count;
     }
 
     private void render(String code) throws Exception{

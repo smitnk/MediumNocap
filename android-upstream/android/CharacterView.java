@@ -10,7 +10,7 @@ import org.json.JSONObject;
 /** A local origin for the bundled viewer. No JS bridge, file access or remote requests. */
 final class CharacterView extends WebView {
     private static final String ORIGIN="https://studio.invalid/";
-    private boolean ready,live,half;
+    private boolean ready,live,half,loaded;
     private String rig;
     private JSONArray joints;
 
@@ -23,6 +23,7 @@ final class CharacterView extends WebView {
         settings.setJavaScriptEnabled(true);
         setWebChromeClient(new WebChromeClient(){
             @Override public void onReceivedTitle(WebView view,String title){
+                loaded="Ready".equals(title);
                 if("Ready".equals(title) || "Error".equals(title)){
                     android.util.Log.i("UpstreamEasyMocap","CHARACTER_"+title+" "+rig);
                 }
@@ -56,10 +57,12 @@ final class CharacterView extends WebView {
         loadUrl(ORIGIN+"index.html");
     }
     void select(String name,JSONArray points){
-        rig=name;
+        loaded=false;rig=name;
         if(ready && rig!=null)evaluateJavascript("selectRig("+JSONObject.quote(name)+");void 0",null);
         pose(points);
     }
+    boolean loaded(){return loaded;}
+    String videoName(){return rig;}
     void half(boolean value){half=value;if(ready)evaluateJavascript("setHalf("+value+")",null);}
     void liveMode(){live=true;}
     void pose(JSONArray points){

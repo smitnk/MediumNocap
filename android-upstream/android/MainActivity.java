@@ -40,7 +40,8 @@ public final class MainActivity extends Activity {
     private MotionView motion;
     private CharacterView character;
     private org.json.JSONArray frames;
-    private Button skeleton, pilot, elf, mallow;
+    private Button skeleton, pilot, elf, mallow, saveMovie;
+    private MotionVideo movie;
     private SeekBar seek;
     private Uri video;
     private File studioZip;
@@ -134,6 +135,8 @@ public final class MainActivity extends Activity {
         orbit=add(playerControls,"Rotate view",v->{if(character==null)motion.rotate();else character.rotate();});
         export=add(previewPanel,"Export motion ZIP",v->saveTo(SAVE_STUDIO,"MediumNocap-motion.zip"));
         primary(export);
+        saveMovie=add(previewPanel,"Export character MP4",v->exportCharacter());
+        saveMovie.setVisibility(View.GONE);
         hint=label(previewPanel,"Landmarks export: timestamped BODY25 JSON. SMPL fit also exports BVH.",12,DIM,false);
 
         Button more=add(screen,"Advanced tools",v->{
@@ -240,6 +243,10 @@ public final class MainActivity extends Activity {
     }
     @Override protected void onActivityResult(int request,int result,Intent data){
         super.onActivityResult(request,result,data);
+        if(request==MotionVideo.SAVE_COPY){
+            if(movie!=null)movie.destination(result==RESULT_OK&&data!=null?data.getData():null);
+            return;
+        }
         if(result!=RESULT_OK||data==null||data.getData()==null)return;
         Uri chosen=data.getData();
         if(request==VIDEO){video=chosen;videoLabel.setText(name(video));show("Video selected. Tap Process offline.");}
@@ -293,7 +300,33 @@ public final class MainActivity extends Activity {
         for(Button b:new Button[]{skeleton,pilot,elf,mallow}){
             b.setBackground(background(0xff304253,11));b.setTextColor(TEXT);
         }
+        saveMovie.setVisibility(character==null?View.GONE:View.VISIBLE);
         primary(name==null?skeleton:"Mallow".equals(name)?mallow:"Sky_Pilot".equals(name)?pilot:elf);
+    }
+    private void exportCharacter(){
+        if(character==null||!character.loaded()){
+            Toast.makeText(this,"Wait for the character to load",Toast.LENGTH_SHORT).show();return;
+        }
+        try{
+            int last=frames.length()-1;
+            JSONObject take=new JSONObject().put("frames",frames).put("filtered",true)
+                .put("duration",frames.getJSONObject(last).getInt("ms")+motion.interval(last));
+            stopPlayback();refresh(false);
+            character.setEnabled(false);
+            getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+            movie=new MotionVideo(this,character);
+            movie.save(take,timeline::setText,message->{
+                movie=null;
+                getWindow().clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+                character.setEnabled(true);character.pose(points());
+                refresh(true);timeline.setText(message);
+                Toast.makeText(this,message,Toast.LENGTH_LONG).show();
+            });
+        }catch(Exception e){refresh(true);show("Cannot export clip: "+e.getMessage());}
+    }
+    @Override public void onBackPressed(){
+        if(movie!=null)Toast.makeText(this,"Please wait for export to finish",Toast.LENGTH_SHORT).show();
+        else super.onBackPressed();
     }
     private void stopPlayback(){playing=false;ui.removeCallbacks(player);if(play!=null)play.setText("Play");}
     private void togglePlayback(){
@@ -304,6 +337,7 @@ public final class MainActivity extends Activity {
         stopPlayback();
         frames=result.getJSONArray("frames");
         motion.load(frames,result.optDouble("fps",12));
+        frames=PoseFilter.track(frames);
         seek.setMax(Math.max(0,motion.count()-1));
         seek.setProgress(0);currentFrame=0;motion.frame(0);timeline.setText(motion.timeLabel(0));
         if(character!=null)character.pose(points());

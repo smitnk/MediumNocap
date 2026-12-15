@@ -10,6 +10,12 @@ const key = new DirectionalLight(0xfff2e2,2.2);
 key.position.set(3,5,5);
 scene.add(key,new HemisphereLight(0xfffaff,0xa2b5cd,1.9));
 
+const previous=new Map();
+let animation=0;
+function resetMotion(){
+    cancelAnimationFrame(animation);
+    previous.clear();
+}
 let half=false, topY=1, exporting=false;
 function frameCamera(aspect){
     // The lower edge in half view sits at the waist even on narrow screens.
@@ -67,6 +73,7 @@ function init(){
 }
 
 window.selectRig=async name=>{
+    resetMotion();
     const token=++generation;
     document.title='Loading';
     status.textContent='Loading character…';
@@ -119,20 +126,32 @@ window.selectRig=async name=>{
 // BODY25 coordinates are hip-relative and Y-up. Derive twist from the left/right
 // axis so a handstand rotates the whole rig, including its local joint frames.
 function orient(bone,across,up){
-    if(!across || !up) return;
+    if(!across || !up || across.lengthSq()<.001 || up.lengthSq()<.001)return;
+    if(Math.abs(across.clone().normalize().dot(up.clone().normalize()))>.97)return;
     const y=up.clone().normalize(), z=across.clone().cross(y);
     if(z.lengthSq()<1e-6) return;
     z.normalize();
     const x=y.clone().cross(z);
     const target=new Quaternion().setFromRotationMatrix(new Matrix4().makeBasis(x,y,z));
-    bone.quaternion.copy(bone.parent.getWorldQuaternion(new Quaternion()).invert()).multiply(target);
+    const local=bone.parent.getWorldQuaternion(new Quaternion()).invert().multiply(target);
+    // A pair of noisy ear or shoulder measurements must not turn a joint backwards.
+    if(bone!==bones.pelvis){
+        const bind=rest.get(bone);
+        const limit=bone===bones.head?1.12:1.25;
+        if(bind.angleTo(local)>limit) local.copy(bind.clone().rotateTowards(local,limit));
+    }
+    bone.quaternion.copy(local);
+    solved.add(bone);
 }
 function aim(bone,child,dir){
     if(!dir || dir.lengthSq()<1e-6) return;
     const local=dir.applyQuaternion(bone.getWorldQuaternion(new Quaternion()).invert());
     bone.quaternion.multiply(new Quaternion().setFromUnitVectors(child.position.clone().normalize(),local.normalize()));
+    solved.add(bone);
 }
-function draw(){
+const solved=new Set();
+function draw(blend=1){
+    solved.clear();
     if(!model) return;
     model.visible=pose!==null;
     status.textContent=model.visible?'':'No person tracked in this frame';
@@ -141,7 +160,7 @@ function draw(){
         const p=pose.map(v=>v[3]>=.3?new Vector3(...v):null);
         const delta=(a,b)=>p[a]&&p[b]?p[b].clone().sub(p[a]):null;
         let up=delta(8,1);
-        if(half && delta(2,5)){
+        if((half || !up) && delta(2,5)){
             const across=delta(2,5);
             // If hips are outside the camera, infer roll from the shoulder line.
             up=new Vector3(-across.y,across.x,0);
@@ -161,6 +180,14 @@ function draw(){
             aim(bones['shin'+side],bones['foot'+side],delta(h+1,h+2));
         }
     }
+    for(const bone of [bones.pelvis,bones.chest,bones.head,...['L','R'].flatMap(side=>
+        ['upper_arm','forearm','thigh','shin'].map(part=>bones[part+side]))]){
+        if(!bone)continue;
+        const last=previous.get(bone);
+        if(last && pose && !solved.has(bone))bone.quaternion.copy(last);
+        if(last && blend<1)bone.quaternion.slerp(last,1-blend);
+        previous.set(bone,bone.quaternion.clone());
+    }
     scene.rotation.y=yaw;
     renderer.render(scene,camera);
     scene.rotation.y=0;
@@ -168,30 +195,38 @@ function draw(){
 window.turn=()=>{yaw+=Math.PI/4;draw()};
 window.setPose=joints=>{pose=joints;draw()};
 
-// Coalesce Android timeline updates when software WebGL is slower than playback.
-let pending=false;
+// Interpolate only displayed frames. Export runs on its own fixed time grid.
 window.queuePose=joints=>{
+    if(exporting)return;
+    cancelAnimationFrame(animation);
     pose=joints;
-    if(!pending){
-        pending=true;
-        requestAnimationFrame(()=>{pending=false;draw()});
-    }
+    const start=performance.now();
+    let prior=0;
+    const step=now=>{
+        if(!model || exporting)return;
+        const t=Math.min(1,Math.max(.20,(now-start)/85));
+        draw((t-prior)/(1-prior));
+        prior=t;
+        if(t<1)animation=requestAnimationFrame(step);
+    };
+    animation=requestAnimationFrame(step);
 };
-
 // Render synchronously before WebGL discards its back buffer. The Android
 // encoder asks for one frame at a time and supplies the presentation time.
+const mirrorCanvas=document.createElement("canvas");
 window.exportFrame=(points,mirror)=>{
     if(!model || document.title!=='Ready')return '';
     if(!exporting){
+        resetMotion();
         exporting=true;
         renderer.setSize(640,640,false);
         frameCamera(1);
     }
-    pose=points??undefined;
+    if(points || !previous.size)pose=points??undefined;
     draw();
     const source=renderer.domElement;
     if(!mirror)return source.toDataURL('image/jpeg',.94).split(',')[1];
-    const copy=document.createElement('canvas');
+    const copy=mirrorCanvas;
     copy.width=copy.height=640;
     const ctx=copy.getContext('2d');
     ctx.translate(640,0);
@@ -199,7 +234,7 @@ window.exportFrame=(points,mirror)=>{
     ctx.drawImage(source,0,0);
     return copy.toDataURL('image/jpeg',.94).split(',')[1];
 };
-window.finishExport=()=>{exporting=false;resize()};
+window.finishExport=()=>{resetMotion();exporting=false;resize()};
 
 // Resample by capture time. Never blend across a lost observation or long stall.
 window.sampleMovie=(a,b,t,mirror)=>{
