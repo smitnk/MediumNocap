@@ -46,7 +46,8 @@ assert data.count(old) == 1
 dst.write_bytes(data.replace(old, b"libtalloc.so\0\0\0"))
 PY
 readelf -d "$jni/libmocap_proot.so" | grep -F '[libtalloc.so]'
-"$bt/aapt2" link -o "$work/base.apk" --manifest android/AndroidManifest.xml -I "$jar"
+"$bt/aapt2" compile --dir android/res -o "$work/icons.zip"
+"$bt/aapt2" link -o "$work/base.apk" --manifest android/AndroidManifest.xml -I "$jar" "$work/icons.zip"
 javac --release 8 -classpath "$jar" -d "$work/classes" android/*.java
 # Java 8 source compatibility; app targets Android API 34.
 (cd "$work/classes"; jar cf "$work/classes.jar" .)

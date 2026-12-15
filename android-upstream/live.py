@@ -10,7 +10,7 @@ sys.path.insert(0, '/opt')
 from studio import body25, detect_frame
 
 
-def run(assets, width, height, rotation):
+def run(assets, width, height, rotation, half=False):
     if not (0 < width <= 4096 and 0 < height <= 4096 and
             width % 2 == height % 2 == 0 and rotation in (0, 90, 180, 270)):
         raise ValueError('Unsupported camera format')
@@ -38,12 +38,24 @@ def run(assets, width, height, rotation):
             frame = cv2.resize(frame,None,fx=scale,fy=scale,interpolation=cv2.INTER_AREA)
         try:
             result, roi = detect_frame(detector,pose,frame,last)
+            if half and (result is None or np.min(result[1][[11,12],3:5])<.3):
+                # Give the detector space below a torso that reaches the camera edge.
+                h,w=frame.shape[:2]
+                padded=cv2.copyMakeBorder(frame,h//12,h//2,w//8,w//8,cv2.BORDER_CONSTANT)
+                result,_=detect_frame(detector,pose,padded,None)
+                roi=None
             last = roi if result is not None else None
             joints = body25(result[2],result[1]).tolist() if result is not None else None
+            if half and joints is not None:
+                if min(joints[2][3],joints[5][3])<.3:
+                    joints=None
+                else:
+                    for k in (*range(9,15),*range(19,25)):
+                        joints[k]=[0,0,0,0]
         except (cv2.error,ValueError):
             last = joints = None
         print('POSE '+json.dumps(joints,allow_nan=False),flush=True)
 
 
 if __name__ == '__main__':
-    run(Path(sys.argv[1]),*map(int,sys.argv[2:]))
+    run(Path(sys.argv[1]),*map(int,sys.argv[2:5]),half=sys.argv[5:]==["half"])

@@ -10,18 +10,25 @@ const key = new DirectionalLight(0xfff2e2,2.2);
 key.position.set(3,5,5);
 scene.add(key,new HemisphereLight(0xfffaff,0xa2b5cd,1.9));
 
+let half=false, topY=1, exporting=false;
+function frameCamera(aspect){
+    // The lower edge in half view sits at the waist even on narrow screens.
+    const span=half?topY*.57:radius*Math.max(1,1/aspect);
+    camera.right=span*aspect;
+    camera.left=-camera.right;
+    camera.top=span;
+    camera.bottom=-span;
+    camera.position.y=half?span-.035*topY:0;
+    camera.updateProjectionMatrix();
+}
+window.setHalf=value=>{half=value;if(exporting)frameCamera(1);else resize()};
 function resize(){
-    if(!renderer) return;
+    if(!renderer || exporting) return;
     const {clientWidth:w,clientHeight:h}=renderer.domElement;
     if(!w || !h) return;
     // CSS fixes the canvas to the WebView. Resize only the backing buffer.
     renderer.setSize(w,h,false);
-    const aspect=w/h;
-    camera.right=radius*Math.max(1,aspect);
-    camera.top=radius*Math.max(1,1/aspect);
-    camera.left=-camera.right;
-    camera.bottom=-camera.top;
-    camera.updateProjectionMatrix();
+    frameCamera(w/h);
     draw();
 }
 
@@ -48,7 +55,7 @@ function init(){
     const canvas=renderer.domElement;
     document.body.append(canvas);
     let start;
-    canvas.onpointerdown=e=>{start=e.clientX; canvas.setPointerCapture(e.pointerId)};
+    canvas.onpointerdown=e=>{if(exporting)return;start=e.clientX; canvas.setPointerCapture(e.pointerId)};
     canvas.onpointermove=e=>{
         if(!canvas.hasPointerCapture(e.pointerId)) return;
         yaw+=(e.clientX-start)*4/innerWidth;
@@ -79,11 +86,22 @@ window.selectRig=async name=>{
             if(o.isBone){bones[o.name]=o;rest.set(o,o.quaternion.clone())}
             if(o.isSkinnedMesh) o.frustumCulled=false;
         });
+        if(name==='Mallow'){
+            Object.assign(bones,{pelvis:bones.Hips,chest:bones.UpperChest,head:bones.Head});
+            for(const side of ['L','R']){
+                for(const [key,source] of Object.entries({upper_arm:'UpperArm',forearm:'Forearm',hand:'Hand',thigh:'Thigh',shin:'Shin',foot:'Foot'})){
+                    bones[key+side]=bones[source+side];
+                }
+            }
+        }
+        model.updateMatrixWorld(true);
         if(!bones.pelvis || !bones.upper_armL) throw Error('Invalid rig');
         const bounds=new Box3().setFromObject(model,true);
         const center=bones.pelvis.getWorldPosition(new Vector3());
         radius=(name==="Sky_Pilot"?1.56:1.24)*Math.max(bounds.max.y-center.y,center.y-bounds.min.y,
                              bounds.max.x-center.x,center.x-bounds.min.x);
+        topY=bounds.max.y-center.y;
+        if(name==='Mallow')radius=topY*1.10;
         model.position.sub(center);
         yaw=0;
         scene.add(model);
@@ -122,8 +140,14 @@ function draw(){
     if(pose){
         const p=pose.map(v=>v[3]>=.3?new Vector3(...v):null);
         const delta=(a,b)=>p[a]&&p[b]?p[b].clone().sub(p[a]):null;
-        const up=delta(8,1);
-        orient(bones.pelvis,delta(9,12)||delta(2,5),up);
+        let up=delta(8,1);
+        if(half && delta(2,5)){
+            const across=delta(2,5);
+            // If hips are outside the camera, infer roll from the shoulder line.
+            up=new Vector3(-across.y,across.x,0);
+            if(up.y<0)up.negate();
+        }
+        orient(bones.pelvis,half?delta(2,5):delta(9,12)||delta(2,5),up);
         orient(bones.chest,delta(2,5),up);
         if(p[17] && p[18] && p[1]){
             const ears=p[17].clone().lerp(p[18],.5);
@@ -132,6 +156,7 @@ function draw(){
         for(const [side,a,h] of [['R',2,9],['L',5,12]]){
             aim(bones['upper_arm'+side],bones['forearm'+side],delta(a,a+1));
             aim(bones['forearm'+side],bones['hand'+side],delta(a+1,a+2));
+            if(half)continue;
             aim(bones['thigh'+side],bones['shin'+side],delta(h,h+1));
             aim(bones['shin'+side],bones['foot'+side],delta(h+1,h+2));
         }
@@ -151,4 +176,39 @@ window.queuePose=joints=>{
         pending=true;
         requestAnimationFrame(()=>{pending=false;draw()});
     }
+};
+
+// Render synchronously before WebGL discards its back buffer. The Android
+// encoder asks for one frame at a time and supplies the presentation time.
+window.exportFrame=(points,mirror)=>{
+    if(!model || document.title!=='Ready')return '';
+    if(!exporting){
+        exporting=true;
+        renderer.setSize(640,640,false);
+        frameCamera(1);
+    }
+    pose=points??undefined;
+    draw();
+    const source=renderer.domElement;
+    if(!mirror)return source.toDataURL('image/jpeg',.94).split(',')[1];
+    const copy=document.createElement('canvas');
+    copy.width=copy.height=640;
+    const ctx=copy.getContext('2d');
+    ctx.translate(640,0);
+    ctx.scale(-1,1);
+    ctx.drawImage(source,0,0);
+    return copy.toDataURL('image/jpeg',.94).split(',')[1];
+};
+window.finishExport=()=>{exporting=false;resize()};
+
+// Resample by capture time. Never blend across a lost observation or long stall.
+window.sampleMovie=(a,b,t,mirror)=>{
+    const gap=b.ms-a.ms;
+    const u=gap>0 && gap<450?Math.min(1,Math.max(0,(t-a.ms)/gap)):0;
+    const points=a.joints?.map((p,i)=>{
+        const q=b.joints?.[i];
+        if(!q || p[3]<.3 || q[3]<.3)return p;
+        return p.map((x,k)=>x+u*(q[k]-x));
+    });
+    return window.exportFrame(points,mirror);
 };

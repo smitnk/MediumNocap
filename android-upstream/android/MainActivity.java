@@ -40,7 +40,7 @@ public final class MainActivity extends Activity {
     private MotionView motion;
     private CharacterView character;
     private org.json.JSONArray frames;
-    private Button skeleton, pilot, elf;
+    private Button skeleton, pilot, elf, mallow;
     private SeekBar seek;
     private Uri video;
     private File studioZip;
@@ -111,6 +111,7 @@ public final class MainActivity extends Activity {
         summary=label(previewPanel,"No processed clip yet",13,DIM,false);
         LinearLayout rigs=row(previewPanel);
         skeleton=add(rigs,"Skeleton",v->selectRig(null));
+        mallow=add(rigs,"Mallow",v->selectRig("Mallow"));
         pilot=add(rigs,"Sky Pilot",v->selectRig("Sky_Pilot"));
         elf=add(rigs,"Elf",v->selectRig("elf_character"));
         primary(skeleton);
@@ -193,7 +194,7 @@ public final class MainActivity extends Activity {
         process.setEnabled(enabled&&video!=null);
         export.setEnabled(enabled&&studioZip.isFile());
         play.setEnabled(enabled&&motion.count()>1);
-        for(Button button:new Button[]{skeleton,pilot,elf})button.setEnabled(enabled&&motion.count()>0);
+        for(Button button:new Button[]{skeleton,pilot,elf,mallow})button.setEnabled(enabled&&motion.count()>0);
         orbit.setEnabled(enabled&&motion.count()>0);
         seek.setEnabled(enabled&&motion.count()>1);
         forgetModel.setEnabled(enabled&&model!=null);
@@ -289,10 +290,10 @@ public final class MainActivity extends Activity {
                 name=null;
             }
         }
-        for(Button b:new Button[]{skeleton,pilot,elf}){
+        for(Button b:new Button[]{skeleton,pilot,elf,mallow}){
             b.setBackground(background(0xff304253,11));b.setTextColor(TEXT);
         }
-        primary(name==null?skeleton:"Sky_Pilot".equals(name)?pilot:elf);
+        primary(name==null?skeleton:"Mallow".equals(name)?mallow:"Sky_Pilot".equals(name)?pilot:elf);
     }
     private void stopPlayback(){playing=false;ui.removeCallbacks(player);if(play!=null)play.setText("Play");}
     private void togglePlayback(){

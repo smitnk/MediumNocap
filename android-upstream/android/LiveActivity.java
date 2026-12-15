@@ -10,6 +10,11 @@ import android.util.Log;
 import android.view.*;
 import android.widget.*;
 import org.json.JSONArray;
+import org.json.JSONObject;
+import android.content.Intent;
+import android.os.SystemClock;
+import java.nio.file.Files;
+import java.nio.file.StandardCopyOption;
 import java.io.*;
 import java.util.Arrays;
 import java.util.concurrent.ExecutorService;
@@ -21,7 +26,27 @@ public final class LiveActivity extends Activity implements TextureView.SurfaceT
     private TextureView preview;
     private CharacterView viewer;
     private TextView status;
-    private Button pilot,elf,flip;
+    private Button pilot,elf,mallow,flip,crop,record,export,rotate;
+    private boolean half,exporting,choosing;
+    private String rig;
+    private JSONArray capture;
+    private long start;
+    private File saved;
+    private String notice;
+    private long until;
+    private final Runnable limit=()->stopTake();
+    private void notice(String text){
+        notice=text;until=SystemClock.elapsedRealtime()+4000;status.setText(text);
+    }
+    private void controls(){
+        boolean free=!exporting && capture==null;
+        for(Button b:new Button[]{pilot,elf,mallow,crop,rotate})b.setEnabled(free);
+        flip.setEnabled(free && Camera.getNumberOfCameras()>1);
+        export.setEnabled(free && saved.isFile());
+        record.setEnabled(!exporting);
+        record.setText(capture==null?"Record":"Stop");
+        crop.setText(half?"Half view":"Full view");
+    }
     private int cameraId=-1, width,height,rotation;
     private Camera camera;
     private Session session;
@@ -32,7 +57,7 @@ public final class LiveActivity extends Activity implements TextureView.SurfaceT
     private int dp(int v){return Math.round(v*getResources().getDisplayMetrics().density);}
     private Button button(LinearLayout row,String text,View.OnClickListener action){
         Button b=new Button(this);
-        b.setAllCaps(false);b.setText(text);b.setTextSize(14);b.setOnClickListener(action);
+        b.setAllCaps(false);b.setText(text);b.setTextSize(13);b.setPadding(0,0,0,0);b.setMinWidth(0);b.setOnClickListener(action);
         row.addView(b,new LinearLayout.LayoutParams(0,dp(50),1));
         return b;
     }
@@ -52,10 +77,15 @@ public final class LiveActivity extends Activity implements TextureView.SurfaceT
         root.setPadding(dp(10),dp(6),dp(10),dp(6));
         LinearLayout top=new LinearLayout(this);
         root.addView(top);
-        button(top,"Stop camera",v->finish());
+        saved=new File(getFilesDir(),"last-take.json");
+        button(top,"Stop camera",v->{if(!exporting)finish();});
         flip=button(top,"Flip camera",v->{
             int next=findCamera(front?Camera.CameraInfo.CAMERA_FACING_BACK:Camera.CameraInfo.CAMERA_FACING_FRONT);
             if(next>=0){closeCamera();cameraId=next;openCamera();}
+        });
+        crop=button(top,"Full view",v->{
+            half=!half;viewer.half(half);closeCamera();openCamera();controls();
+            notice(half?"Half view • Keep head and waist visible":"Full view • Keep head and feet visible");
         });
         LinearLayout panes=new LinearLayout(this);
         boolean wide=getResources().getConfiguration().orientation==android.content.res.Configuration.ORIENTATION_LANDSCAPE;
@@ -70,11 +100,30 @@ public final class LiveActivity extends Activity implements TextureView.SurfaceT
         status=new TextView(this);status.setTextColor(0xff71e4ce);status.setGravity(Gravity.CENTER);
         status.setText("Starting offline camera…");root.addView(status,new LinearLayout.LayoutParams(-1,dp(44)));
         LinearLayout rigs=new LinearLayout(this);root.addView(rigs);
-        pilot=button(rigs,"Sky Pilot",v->select(true));
-        elf=button(rigs,"Elf",v->select(false));
-        button(rigs,"Rotate",v->viewer.rotate());
+        mallow=button(rigs,"Mallow",v->select("Mallow"));
+        pilot=button(rigs,"Sky Pilot",v->select("Sky_Pilot"));
+        elf=button(rigs,"Elf",v->select("elf_character"));
+        rotate=button(rigs,"Rotate",v->viewer.rotate());
+        LinearLayout tools=new LinearLayout(this);root.addView(tools);
+        record=button(tools,"Record",v->{
+            if(capture!=null){stopTake();return;}
+            if(joints==null){notice("Waiting for a person. Step into frame.");return;}
+            capture=new JSONArray();
+            start=SystemClock.elapsedRealtime();
+            append(joints);
+            status.postDelayed(limit,60000);
+            controls();
+        });
+        export=button(tools,"Export MP4",v->{
+            choosing=true;
+            startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+                .setType("video/mp4").putExtra(Intent.EXTRA_TITLE,rig+"-motion.mp4"),70);
+        });
         setContentView(root);
-        select(state==null||state.getBoolean("pilot",true));
+        half=state!=null&&state.getBoolean("half");
+        viewer.half(half);
+        select(state==null?"Mallow":state.getString("rig","Mallow"));
+        controls();
         int selfie=findCamera(Camera.CameraInfo.CAMERA_FACING_FRONT);
         int back=findCamera(Camera.CameraInfo.CAMERA_FACING_BACK);
         cameraId=state==null?(selfie>=0?selfie:back):state.getInt("camera",-1);
@@ -82,14 +131,57 @@ public final class LiveActivity extends Activity implements TextureView.SurfaceT
         preview.setSurfaceTextureListener(this);
     }
 
-    private void select(boolean usePilot){
-        pilot.setSelected(usePilot);
-        pilot.setTextColor(usePilot?0xff71e4ce:0xffffffff);
-        elf.setTextColor(usePilot?0xffffffff:0xff71e4ce);
-        viewer.select(usePilot?"Sky_Pilot":"elf_character",joints);
+    private void select(String name){
+        rig=name;
+        for(Button b:new Button[]{pilot,elf,mallow})b.setTextColor(0xffffffff);
+        ("Mallow".equals(name)?mallow:"Sky_Pilot".equals(name)?pilot:elf).setTextColor(0xff71e4ce);
+        viewer.select(name,joints);
+    }
+    private void append(JSONArray points){
+        if(capture==null)return;
+        long elapsed=Math.min(60000,SystemClock.elapsedRealtime()-start);
+        try{
+            capture.put(new JSONObject().put("ms",elapsed)
+                .put("joints",points==null?JSONObject.NULL:points));
+            status.setText("Recording  "+(elapsed/1000)+" / 60 s"+(points==null?" • Tracking lost":""));
+        }catch(org.json.JSONException e){throw new IllegalStateException(e);}
+    }
+    private void stopTake(){
+        if(capture==null)return;
+        status.removeCallbacks(limit);
+        JSONArray frames=capture;capture=null;
+        try{
+            if(frames.length()<2){notice("Too short. Hold the pose longer.");return;}
+            JSONObject take=new JSONObject().put("duration",Math.min(60000,SystemClock.elapsedRealtime()-start))
+                .put("frames",frames).put("mirror",front);
+            File temp=new File(getFilesDir(),"take.tmp");
+            Files.write(temp.toPath(),take.toString().getBytes("UTF-8"));
+            Files.move(temp.toPath(),saved.toPath(),StandardCopyOption.REPLACE_EXISTING);
+            notice("Take ready • Choose a character and export MP4");
+        }catch(Exception e){notice("Could not save take. Check free space.");}
+        finally{controls();}
+    }
+    @Override protected void onActivityResult(int code,int result,Intent data){
+        super.onActivityResult(code,result,data);
+        if(code!=70)return;
+        choosing=false;
+        if(result!=RESULT_OK || data==null || data.getData()==null){openCamera();return;}
+        try{
+            JSONObject take=new JSONObject(new String(Files.readAllBytes(saved.toPath()),"UTF-8"));
+            exporting=true;
+            closeCamera();
+            viewer.setEnabled(false);
+            controls();
+            setRequestedOrientation(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LOCKED);
+            new MotionVideo(this,viewer).save(data.getData(),take,status::setText,message->{
+                exporting=false;viewer.setEnabled(true);controls();openCamera();notice(message);
+                setRequestedOrientation(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED);
+            });
+        }catch(Exception e){exporting=false;controls();notice("Unable to read the take");}
     }
     @Override protected void onSaveInstanceState(Bundle state){
-        state.putBoolean("pilot",pilot.isSelected());state.putInt("camera",cameraId);
+        state.putString("rig",rig);state.putBoolean("cameraPicker",choosing);
+        state.putBoolean("half",half);state.putInt("camera",cameraId);
         super.onSaveInstanceState(state);
     }
     private void fit(){
@@ -102,7 +194,7 @@ public final class LiveActivity extends Activity implements TextureView.SurfaceT
         preview.setTransform(m);
     }
     private void openCamera(){
-        if(!resumed||camera!=null||!preview.isAvailable())return;
+        if(exporting||choosing||!resumed||camera!=null||!preview.isAvailable())return;
         if(cameraId<0){status.setText("No camera available. Use MP4 instead.");return;}
         try{
             Camera.CameraInfo info=new Camera.CameraInfo();
@@ -130,7 +222,7 @@ public final class LiveActivity extends Activity implements TextureView.SurfaceT
             camera.setPreviewTexture(preview.getSurfaceTexture());
             fit();
             camera.startPreview();
-            status.setText("Loading offline pose detector…");
+            if(SystemClock.elapsedRealtime()>until)status.setText("Loading offline pose detector…");
             session=new Session(width,height,rotation);
             session.request();
         }catch(Exception e){
@@ -146,8 +238,9 @@ public final class LiveActivity extends Activity implements TextureView.SurfaceT
             try{old.setOneShotPreviewCallback(null);old.stopPreview();}
             catch(RuntimeException ignored){}finally{old.release();}
         }
+        stopTake();
         joints=null;
-        if(viewer!=null)viewer.pose(null);
+        if(viewer!=null&&!exporting)viewer.pose(null);
     }
 
     private final class Session {
@@ -157,6 +250,8 @@ public final class LiveActivity extends Activity implements TextureView.SurfaceT
         BufferedReader results;
         OutputStream input;
         boolean first=true;
+        JSONArray previous;
+        long lastSeen;
         Session(int w,int h,int degrees){this.w=w;this.h=h;this.degrees=degrees;}
         void request(){
             if(closed||camera==null)return;
@@ -174,7 +269,7 @@ public final class LiveActivity extends Activity implements TextureView.SurfaceT
             try{
                 if(process==null){
                     process=MainActivity.runtime(LiveActivity.this,Arrays.asList(
-                        "/work/live.py","/opt/studio-assets",""+w,""+h,""+degrees))
+                        "/work/live.py","/opt/studio-assets",""+w,""+h,""+degrees,half?"half":"full"))
                         .redirectErrorStream(true).start();
                     if(closed){process.destroy();return;}
                     input=process.getOutputStream();
@@ -189,6 +284,16 @@ public final class LiveActivity extends Activity implements TextureView.SurfaceT
                     if(line==null)throw new IOException("Pose detector stopped");
                 }while(!line.startsWith("POSE "));
                 JSONArray pose=line.equals("POSE null")?null:new JSONArray(line.substring(5));
+                long now=SystemClock.elapsedRealtime();
+                if(pose!=null && previous!=null && now-lastSeen<250){
+                    double alpha=1-Math.exp(-(now-lastSeen)/55.0);
+                    for(int i=0;i<pose.length();i++){
+                        JSONArray a=previous.getJSONArray(i),b=pose.getJSONArray(i);
+                        if(a.getDouble(3)<.3||b.getDouble(3)<.3)continue;
+                        for(int k=0;k<3;k++)b.put(k,a.getDouble(k)*(1-alpha)+b.getDouble(k)*alpha);
+                    }
+                }
+                previous=pose;lastSeen=now;
                 runOnUiThread(()->{
                     if(closed)return;
                     if(first){
@@ -197,8 +302,9 @@ public final class LiveActivity extends Activity implements TextureView.SurfaceT
                     }
                     joints=pose;
                     viewer.pose(pose);
-                    String label=pose==null?"Step back so your whole body is visible":"Tracking • Offline";
-                    if(!label.contentEquals(status.getText()))status.setText(label);
+                    append(pose);
+                    String label=pose==null?(half?"Show head, shoulders and waist":"Step back so your whole body is visible"):"Tracking • Offline";
+                    if(capture==null && SystemClock.elapsedRealtime()>until && !label.contentEquals(status.getText()))status.setText(label);
                     request();
                 });
             }catch(Exception e){

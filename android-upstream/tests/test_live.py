@@ -36,3 +36,16 @@ class CameraTest(unittest.TestCase):
             self.assertEqual(len(poses[0]),25)
             self.assertIsNone(poses[1])
             self.assertGreater(poses[2][1][1],0)
+
+    def test_half_mode_tracks_shoulders_without_legs(self):
+        assets=Path(os.environ["STUDIO_ASSETS"]).resolve()
+        stream=cv2.VideoCapture(str(assets/'demo.mp4'))
+        ok,img=stream.read()
+        stream.release()
+        self.assertTrue(ok)
+        upper=cv2.resize(img[:360],(480,360))
+        proc=subprocess.run([sys.executable,str(ROOT/'live.py'),str(assets),'480','360','0','half'],
+                            input=packet(upper),capture_output=True,check=True,timeout=60)
+        pose=json.loads(proc.stdout.split(b'POSE ')[1])
+        self.assertGreater(min(pose[j][3] for j in (2,5)),.3)
+        self.assertTrue(all(pose[j][3]==0 for j in range(9,15)))

@@ -76,7 +76,7 @@ def wait_log(marker, timeout=360):
         (out / "logcat.txt").write_text(s)
         if marker in s:
             return
-        if "Task failed" in s:
+        if "Task failed" in s or "MP4 export failed" in s:
             raise AssertionError(s[-4500:])
         time.sleep(3)
     raise AssertionError("Missing log result: " + marker)
@@ -138,7 +138,7 @@ def run():
         {"fixture": "180-degree rotation of bundled NASA photo demo",
          "inverted_frames": inverted, "sampled_frames": report["totalFrames"]}, indent=2))
     wait_node("Detected landmarks (not SMPL)", exact=False, scroll=True)
-    for label, rig in [("Sky Pilot","Sky_Pilot"), ("Elf","elf_character")]:
+    for label, rig in [("Mallow","Mallow"), ("Sky Pilot","Sky_Pilot"), ("Elf","elf_character")]:
         tap(label, scroll=True)
         wait_log("CHARACTER_Ready " + rig, timeout=90)
         # UIAutomator waits for idle before dumping. The timeline updates
@@ -180,8 +180,33 @@ def run():
     clear_top()
     clear_log()
     adb("shell","pm","grant",PKG,"android.permission.CAMERA")
+    # The emulator cameras show a checkerboard. Seed a separate known take
+    # for the encoder test without modifying the camera stream or detector.
+    subprocess.run(["adb","shell","run-as",PKG,"sh","-c","'cat > files/last-take.json'"],
+                   input=Path(__file__).with_name("walk.json").read_bytes(),check=True)
     tap("Live camera")
     wait_log("LIVE_FRAME front",timeout=90)
+    wait_log("CHARACTER_Ready Mallow",timeout=60)
+    (out/"live-mallow.png").write_bytes(adb("exec-out","screencap","-p",binary=True))
+    for mode in ["full","half"]:
+        if mode=="half":
+            tap("Full view")
+            wait_node("Half view")
+        clear_log()
+        tap("Export MP4")
+        tap("Save")
+        wait_log("MOTION_VIDEO_SAVED",timeout=150)
+        path=out/("Mallow-"+mode+".mp4")
+        adb("pull","/sdcard/Download/Mallow-motion.mp4",path)
+        adb("shell","rm","/sdcard/Download/Mallow-motion.mp4")
+        # Decode to verify nonempty, moving video frames at the requested size.
+        raw=subprocess.check_output(["ffmpeg","-v","error","-i",str(path),"-f","rawvideo","-pix_fmt","gray","-"])
+        stride=640*640
+        assert len(raw)==30*stride,len(raw)
+        assert max(raw[:stride])-min(raw[:stride])>60
+        assert sum(abs(a-b)>12 for a,b in zip(raw[:stride],raw[7*stride:8*stride]))>1000
+        wait_log("LIVE_FRAME front",timeout=90)
+    tap("Sky Pilot")
     wait_log("CHARACTER_Ready Sky_Pilot",timeout=60)
     (out / "live-pilot.png").write_bytes(adb("exec-out","screencap","-p",binary=True))
     tap("Elf")
