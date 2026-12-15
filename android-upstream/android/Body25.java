@@ -28,4 +28,20 @@ final class Body25 {
         }
         return joints;
     }
+
+    static boolean foreshortened(JSONArray pose)throws JSONException{
+        double y=pose.getJSONArray(1).getDouble(1);
+        return y<.16&&y>-.32&&pose.getJSONArray(8).getDouble(3)>=.3;
+    }
+
+    static boolean inverted(JSONArray pose)throws JSONException{
+        if(pose==null||pose.getJSONArray(1).getDouble(1)>-.18||
+           pose.getJSONArray(8).getDouble(3)<.5)return false;
+        // A downward-facing torso alone may just mean the person is bending.
+        for(int knee:new int[]{10,13}){
+            JSONArray joint=pose.getJSONArray(knee);
+            if(joint.getDouble(3)>=.45&&joint.getDouble(1)>.10)return true;
+        }
+        return false;
+    }
 }

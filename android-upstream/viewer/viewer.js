@@ -164,7 +164,12 @@ function draw(blend=1){
             const across=delta(2,5);
             // If hips are outside the camera, infer roll from the shoulder line.
             up=new Vector3(-across.y,across.x,0);
-            if(up.y<0)up.negate();
+            // A cropped full-body clip may still be inverted. Use the visible
+            // face to disambiguate roll when the pelvis goes out of frame.
+            const face=delta(1,0);
+            if(!half && face && face.lengthSq()>.0025){
+                if(up.dot(face)<0)up.negate();
+            }else if(up.y<0)up.negate();
         }
         orient(bones.pelvis,half?delta(2,5):delta(9,12)||delta(2,5),up);
         orient(bones.chest,delta(2,5),up);

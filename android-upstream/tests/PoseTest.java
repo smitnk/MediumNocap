@@ -13,6 +13,12 @@ public final class PoseTest {
         check(body.getJSONArray(4).getDouble(2)>0,"depth");
         check(body.getJSONArray(20).getDouble(3)==0&&body.getJSONArray(14).getDouble(3)>.9,"feet");
         check(Body25.convert(raw,true).getJSONArray(14).getDouble(3)==0,"half view legs");
+        JSONArray turned=new JSONArray(body.toString());
+        turned.getJSONArray(1).put(1,-.24);
+        turned.getJSONArray(10).put(1,.20);
+        check(Body25.foreshortened(turned)&&Body25.inverted(turned),"handstand recovery");
+        turned.getJSONArray(10).put(3,.05);
+        check(!Body25.inverted(turned)&&!Body25.inverted(body),"reject uncertain inversion");
         raw[16][3]=.1f;
         check(Body25.convert(raw,false).getJSONArray(4).getDouble(3)==0,"uncertain wrist");
         raw[12][3]=.2f;

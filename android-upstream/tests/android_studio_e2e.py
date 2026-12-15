@@ -149,8 +149,15 @@ def run():
     assert report["track_source"] == "Google MediaPipe Pose Landmarker Full"
     assert report["demo"] is False and report["mode"] == "landmarks"
     assert report["detectedFrames"] >= 5 and report["frames"][0]["joints"] != report["frames"][-1]["joints"]
-    inverted = sum(1 for frame in report["frames"]
-                   if (j := frame["joints"]) and min(j[1][3],j[8][3]) >= .3 and j[1][1] < j[8][1] - .10)
+    # The fixture is a head-and-shoulders photograph. Only use the hip test
+    # for visible hips. Otherwise require an independently visible inverted face.
+    def upside_down(j):
+        if not j or j[1][3] < .3:
+            return False
+        if j[8][3] >= .3:
+            return j[1][1] < j[8][1] - .10
+        return j[0][3] >= .3 and j[0][1] < j[1][1] - .05
+    inverted = sum(upside_down(frame["joints"]) for frame in report["frames"])
     assert inverted >= .75 * report["totalFrames"], (inverted, report["totalFrames"])
     (out / "inverted-import-evidence.json").write_text(json.dumps(
         {"fixture": "180-degree rotation of bundled NASA photo demo",
