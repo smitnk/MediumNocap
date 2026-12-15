@@ -94,8 +94,15 @@ window.selectRig=async name=>{
             if(o.isSkinnedMesh) o.frustumCulled=false;
         });
         if(name==='Mallow'){
-            Object.assign(bones,{pelvis:bones.Hips,chest:bones.UpperChest,head:bones.Head});
+            Object.assign(bones,{pelvis:bones.Hips,chest:bones.UpperChest,head:bones.Head,
+                                 midSpine:bones.Spine});
             for(const side of ['L','R']){
+                const ankle=bones['Foot'+side];
+                // The toe pivot lies below the ankle. Use the sole's horizontal
+                // bind direction to avoid pointing the toes upward at rest.
+                ankle.userData.sole=new Vector3(0,0,1).applyQuaternion(
+                    ankle.getWorldQuaternion(new Quaternion()).invert());
+                bones['ankle'+side]=ankle;
                 for(const [key,source] of Object.entries({upper_arm:'UpperArm',forearm:'Forearm',hand:'Hand',thigh:'Thigh',shin:'Shin',foot:'Foot'})){
                     bones[key+side]=bones[source+side];
                 }
@@ -149,6 +156,17 @@ function aim(bone,child,dir){
     bone.quaternion.multiply(new Quaternion().setFromUnitVectors(child.position.clone().normalize(),local.normalize()));
     solved.add(bone);
 }
+function plantFoot(foot,axis){
+    // Low-confidence or collapsed heel-to-toe observations leave the ankle
+    // at its bind angle relative to the shin. Limit impossible ankle twists.
+    if(!foot || !axis || axis.lengthSq()<.0036 || axis.lengthSq()>.20)return;
+    const local=axis.normalize().applyQuaternion(foot.getWorldQuaternion(new Quaternion()).invert());
+    const sole=foot.userData.sole;
+    if(local.dot(sole)<-.35)return;
+    const swing=new Quaternion().setFromUnitVectors(sole,local);
+    const limited=new Quaternion().rotateTowards(swing,.95);
+    foot.quaternion.multiply(limited);
+}
 const solved=new Set();
 function draw(blend=1){
     solved.clear();
@@ -173,6 +191,14 @@ function draw(blend=1){
         }
         orient(bones.pelvis,half?delta(2,5):delta(9,12)||delta(2,5),up);
         orient(bones.chest,delta(2,5),up);
+        if(bones.midSpine && solved.has(bones.chest)){
+            // Share torso twist without changing the final shoulder orientation.
+            const turn=rest.get(bones.chest).clone().invert().multiply(bones.chest.quaternion);
+            const split=new Quaternion().slerp(turn,.38);
+            bones.midSpine.quaternion.multiply(split);
+            bones.chest.quaternion.premultiply(split.clone().invert());
+            solved.add(bones.midSpine);
+        }
         if(p[17] && p[18] && p[1]){
             const ears=p[17].clone().lerp(p[18],.5);
             orient(bones.head,delta(17,18),ears.sub(p[1]));
@@ -183,13 +209,14 @@ function draw(blend=1){
             if(half)continue;
             aim(bones['thigh'+side],bones['shin'+side],delta(h,h+1));
             aim(bones['shin'+side],bones['foot'+side],delta(h+1,h+2));
+            plantFoot(bones['ankle'+side],side==='L'?delta(21,19):delta(24,22));
         }
     }
-    for(const bone of [bones.pelvis,bones.chest,bones.head,...['L','R'].flatMap(side=>
-        ['upper_arm','forearm','thigh','shin'].map(part=>bones[part+side]))]){
+    for(const bone of [bones.pelvis,bones.midSpine,bones.chest,bones.head,...['L','R'].flatMap(side=>
+        ['upper_arm','forearm','thigh','shin','ankle'].map(part=>bones[part+side]))]){
         if(!bone)continue;
         const last=previous.get(bone);
-        if(last && pose && !solved.has(bone))bone.quaternion.copy(last);
+        if(last && pose && !solved.has(bone) && !bone.userData.sole)bone.quaternion.copy(last);
         if(last && blend<1)bone.quaternion.slerp(last,1-blend);
         previous.set(bone,bone.quaternion.clone());
     }

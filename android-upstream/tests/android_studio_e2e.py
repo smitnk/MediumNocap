@@ -8,7 +8,7 @@ import time
 import xml.etree.ElementTree as ET
 import zipfile
 
-PKG = "com.smitnk.mediapipe.studio"
+PKG = "com.smitnk.mediapipe.studio.mallow"
 out = Path(sys.argv[1]).resolve()
 
 
@@ -113,7 +113,7 @@ def read_app(path, binary=False):
 
 
 def launch():
-    adb("shell", "am", "start", "-W", "-n", PKG + "/.MainActivity")
+    adb("shell", "am", "start", "-W", "-n", PKG + "/com.smitnk.mediapipe.studio.MainActivity")
 
 
 def run():

@@ -38,9 +38,11 @@ jobs:
           test -x "$sdk"
           "$sdk" --licenses < <(yes) >/dev/null
           "$sdk" 'platforms;android-34' 'build-tools;34.0.0' 'platform-tools'
+          python3 android-upstream/tests/mallow_rig.py android-upstream/viewer/models/Mallow.glb
           ./gradlew -p android-upstream assembleDebug -Pabi=${{ matrix.abi }}
           apk=MediumNocap-MediaPipe-${{ matrix.abi }}-debug.apk
           cp android-upstream/build/outputs/apk/debug/*.apk "$apk"
+          unzip -p "$apk" assets/viewer/Mallow.glb | cmp - android-upstream/viewer/models/Mallow.glb
           "$ANDROID_HOME/build-tools/34.0.0/apksigner" verify "$apk"
           "$ANDROID_HOME/build-tools/34.0.0/aapt" dump permissions "$apk" > permissions.txt
           cat permissions.txt

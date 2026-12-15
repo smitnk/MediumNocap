@@ -6,10 +6,12 @@ android {
         applicationId 'com.smitnk.mediapipe.studio'
         minSdk 26
         targetSdk 34
-        versionCode 8
-        versionName '0.7.0'
+        versionCode 9
+        versionName '0.8.0'
         ndk { abiFilters (project.findProperty('abi') ?: 'arm64-v8a') }
     }
+    // Keep the existing signed Studio install and its private recordings intact.
+    buildTypes { debug { applicationIdSuffix '.mallow' } }
     sourceSets {
         main {
             manifest.srcFile 'android/AndroidManifest.xml'
