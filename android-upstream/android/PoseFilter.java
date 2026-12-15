@@ -1,4 +1,4 @@
-package com.smitnk.easymocap.studio;
+package com.smitnk.mediapipe.studio;
 
 import org.json.*;
 

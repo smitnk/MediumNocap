@@ -1,4 +1,4 @@
-package com.smitnk.easymocap.studio;
+package com.smitnk.mediapipe.studio;
 
 import android.content.Context;
 import android.net.Uri;
@@ -25,7 +25,7 @@ final class CharacterView extends WebView {
             @Override public void onReceivedTitle(WebView view,String title){
                 loaded="Ready".equals(title);
                 if("Ready".equals(title) || "Error".equals(title)){
-                    android.util.Log.i("UpstreamEasyMocap","CHARACTER_"+title+" "+rig);
+                    android.util.Log.i("MediumNocap","CHARACTER_"+title+" "+rig);
                 }
             }
         });

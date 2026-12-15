@@ -8,7 +8,7 @@ import time
 import xml.etree.ElementTree as ET
 import zipfile
 
-PKG = "com.smitnk.easymocap.studio"
+PKG = "com.smitnk.mediapipe.studio"
 out = Path(sys.argv[1]).resolve()
 
 
@@ -74,7 +74,7 @@ def swipe(direction):
 def wait_log(marker, timeout=360):
     end = time.monotonic() + timeout
     while time.monotonic() < end:
-        s = adb("logcat", "-d", "-s", "UpstreamEasyMocap:I")
+        s = adb("logcat", "-d", "-s", "MediumNocap:I")
         (out / "logcat.txt").write_text(s)
         if marker in s:
             return
@@ -126,7 +126,7 @@ def run():
     # Public NASA test input only. Turn the image upside down and re-encode;
     # no rotation metadata or private user footage enters CI.
     public_demo = out / "Public-Demo.mp4"
-    public_demo.write_bytes(read_app("files/guest-studio-v2/opt/studio-assets/demo.mp4", binary=True))
+    public_demo.write_bytes(read_app("files/work/demo.mp4", binary=True))
     subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(public_demo),
                     "-vf", "hflip,vflip", "-an", "-c:v", "libx264",
                     "-pix_fmt", "yuv420p", str(clip)], check=True, timeout=60)
@@ -146,6 +146,7 @@ def run():
     tap("Process offline")
     wait_log("STUDIO_PREVIEW_READY")
     report = json.loads(read_app("files/work/preview.json"))
+    assert report["track_source"] == "Google MediaPipe Pose Landmarker Full"
     assert report["demo"] is False and report["mode"] == "landmarks"
     assert report["detectedFrames"] >= 5 and report["frames"][0]["joints"] != report["frames"][-1]["joints"]
     inverted = sum(1 for frame in report["frames"]
@@ -154,7 +155,7 @@ def run():
     (out / "inverted-import-evidence.json").write_text(json.dumps(
         {"fixture": "180-degree rotation of bundled NASA photo demo",
          "inverted_frames": inverted, "sampled_frames": report["totalFrames"]}, indent=2))
-    wait_node("Detected landmarks (not SMPL)", exact=False, scroll=True)
+    wait_node("Google MediaPipe Full", exact=False, scroll=True)
     for label, rig in [("Mallow","Mallow"), ("Sky Pilot","Sky_Pilot"), ("Elf","elf_character")]:
         tap(label, scroll=True)
         wait_log("CHARACTER_Ready " + rig, timeout=90)
@@ -191,14 +192,6 @@ def run():
         assert any(name.startswith("keypoints3d/") for name in z.namelist())
         assert "motion.bvh" not in z.namelist()
         (out / "video-evidence.json").write_text(json.dumps(data, indent=2))
-    tap("Advanced tools", scroll=True)
-    clear_log()
-    tap("Verify video and upstream fitting", scroll=True)
-    wait_log("STUDIO_FIT_VERIFIED")
-    fitting = json.loads(read_app("files/work/studio-fit-evidence.json"))
-    assert fitting["fit_function"] == "easymocap.pipeline.basic.smpl_from_keypoints3d"
-    assert fitting["fitted_frames"] == fitting["bvh_frames"] >= 5
-    (out / "fit-evidence.json").write_text(json.dumps(fitting, indent=2))
     clear_top()
     clear_log()
     adb("shell","pm","grant",PKG,"android.permission.CAMERA")
@@ -243,12 +236,12 @@ def run():
     tap("Stop camera")
     wait_node("Live camera")
     assert json.loads(read_app("files/work/preview.json")) == report
-    print(json.dumps({"video": data, "fit": fitting}, indent=2))
+    print(json.dumps({"video": data}, indent=2))
 
 
 try:
     run()
 except Exception:
     (out / "failure.png").write_bytes(adb("exec-out", "screencap", "-p", binary=True))
-    (out / "failure-logcat.txt").write_text(adb("logcat", "-d", "-s", "UpstreamEasyMocap:I"))
+    (out / "failure-logcat.txt").write_text(adb("logcat", "-d", "-s", "MediumNocap:I", "AndroidRuntime:E"))
     raise

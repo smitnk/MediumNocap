@@ -1,6 +1,6 @@
-# MediumNocap
+# MediumNocap MP
 
-**Looking for the MP4 app that runs original EasyMocap fitting?** Use [MediumNocap Studio](android-upstream/README.md). The rest of this document describes the older Kotlin app.
+Use [the MediaPipe Studio project](android-upstream/README.md) on this branch. Its APK comes from **MediumNocap Google MediaPipe** in Actions. The separate root Kotlin project and the rest of this page describe the legacy app.
 
 MediumNocap is an offline Android port of EasyMocap’s 24-joint SMPL body model, with single-person capture from the phone’s rear camera or a local video. The app runs pose detection, body fitting, rendering, and export on the phone. It requests camera permission for live capture and has no internet permission.
 

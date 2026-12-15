@@ -1,4 +1,4 @@
-package com.smitnk.easymocap.studio;
+package com.smitnk.mediapipe.studio;
 
 import android.app.Activity;
 import android.graphics.Bitmap;
@@ -67,7 +67,7 @@ final class MotionVideo {
                 prepared.delete();
                 complete("MP4 saved and verified");
             }catch(Exception e){
-                Log.e("UpstreamEasyMocap","Copy failed",e);
+                Log.e("MediumNocap","Copy failed",e);
                 complete("Could not verify the copy. Retry export to local storage.");
             }
         },"SaveMovie").start();
@@ -101,7 +101,7 @@ final class MotionVideo {
                     }catch(Exception ex){
                         if(i+1==encoders.size()||activity.isFinishing()||activity.isDestroyed()||
                            ex instanceof TimeoutException)throw ex;
-                        Log.w("UpstreamEasyMocap","Retrying with software AVC",ex);
+                        Log.w("MediumNocap","Retrying with software AVC",ex);
                         activity.runOnUiThread(()->viewer.evaluateJavascript("finishExport()",null));
                         try(FileOutputStream reset=new FileOutputStream(file)){reset.flush();}
                     }
@@ -112,17 +112,17 @@ final class MotionVideo {
                 if(android.os.Build.VERSION.SDK_INT>=29){
                     try{
                         VideoStore.publish(activity.getContentResolver(),prepared,name);
-                        Log.i("UpstreamEasyMocap","MOTION_VIDEO_SAVED "+name);
+                        Log.i("MediumNocap","MOTION_VIDEO_SAVED "+name);
                         prepared.delete();
                         complete("Saved to Movies/MediumNocap/"+name);
                         return;
                     }catch(Exception e){
-                        Log.w("UpstreamEasyMocap","Could not publish. Choose another folder",e);
+                        Log.w("MediumNocap","Could not publish. Choose another folder",e);
                     }
                 }
                 chooseDestination();
             }catch(Exception e){
-                Log.e("UpstreamEasyMocap","MP4 export failed",e);
+                Log.e("MediumNocap","MP4 export failed",e);
                 complete("Export failed. Take retained. "+e.getMessage());
             }finally{
                 if(file!=null)file.delete();

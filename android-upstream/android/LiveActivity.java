@@ -1,4 +1,4 @@
-package com.smitnk.easymocap.studio;
+package com.smitnk.mediapipe.studio;
 
 import android.app.Activity;
 import android.graphics.ImageFormat;
@@ -16,7 +16,7 @@ import android.os.SystemClock;
 import java.nio.file.Files;
 import java.nio.file.StandardCopyOption;
 import java.io.*;
-import java.util.Arrays;
+import android.graphics.Bitmap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -236,11 +236,11 @@ public final class LiveActivity extends Activity implements TextureView.SurfaceT
             camera.setPreviewTexture(preview.getSurfaceTexture());
             fit();
             camera.startPreview();
-            if(SystemClock.elapsedRealtime()>until)status.setText("Loading offline pose detector…");
+            if(SystemClock.elapsedRealtime()>until)status.setText("Loading MediaPipe Lite…");
             session=new Session(width,height,rotation);
             session.request();
         }catch(Exception e){
-            Log.e("UpstreamEasyMocap","Camera open failed",e);
+            Log.e("MediumNocap","Camera open failed",e);
             fail("Can't access camera. Check permission or close other camera apps.");
         }
     }
@@ -260,9 +260,9 @@ public final class LiveActivity extends Activity implements TextureView.SurfaceT
     private final class Session {
         final int w,h,degrees;
         volatile boolean closed;
-        volatile Process process;
-        BufferedReader results;
-        OutputStream input;
+        MediaPipeTracker tracker;
+        final boolean upperBody=half;
+        final int[] pixels=new int[width*height];
         boolean first=true;
         final PoseFilter filter=new PoseFilter();
         Session(int w,int h,int degrees){this.w=w;this.h=h;this.degrees=degrees;}
@@ -274,46 +274,36 @@ public final class LiveActivity extends Activity implements TextureView.SurfaceT
         }
         void stop(){
             closed=true;
-            Process p=process;
-            if(p!=null)p.destroy();
+            inference.execute(()->{if(tracker!=null)tracker.close();});
         }
         void track(byte[] data){
             if(closed)return;
             try{
-                if(process==null){
-                    process=MainActivity.runtime(LiveActivity.this,Arrays.asList(
-                        "/work/live.py","/opt/studio-assets",""+w,""+h,""+degrees,half?"half":"full"))
-                        .redirectErrorStream(true).start();
-                    if(closed){process.destroy();return;}
-                    input=process.getOutputStream();
-                    results=new BufferedReader(new InputStreamReader(process.getInputStream()));
-                }
-                int n=w*h*3/2;
-                if(data==null||data.length<n)throw new IOException("Short camera buffer");
-                input.write(data,0,n);input.flush();
-                String line;
-                do{
-                    line=results.readLine();
-                    if(line==null)throw new IOException("Pose detector stopped");
-                }while(!line.startsWith("POSE "));
-                JSONArray pose=line.equals("POSE null")?null:new JSONArray(line.substring(5));
+                if(tracker==null)tracker=new MediaPipeTracker(getApplicationContext(),true);
+                if(closed)return;
+                CameraPixels.convert(data,w,h,degrees,pixels);
+                boolean portrait=degrees%180!=0;
+                Bitmap bitmap=Bitmap.createBitmap(pixels,portrait?h:w,portrait?w:h,Bitmap.Config.ARGB_8888);
                 long now=SystemClock.elapsedRealtime();
+                JSONArray pose;
+                try{pose=tracker.track(bitmap,now,upperBody);}
+                finally{bitmap.recycle();}
                 JSONArray stable=filter.sample(pose,now);
                 runOnUiThread(()->{
                     if(closed)return;
                     if(first){
-                        Log.i("UpstreamEasyMocap","LIVE_FRAME "+(front?"front":"back"));
+                        Log.i("MediumNocap","LIVE_FRAME "+(front?"front":"back"));
                         first=false;
                     }
                     joints=stable;
                     if(stable!=null)viewer.pose(stable);
                     append(stable);
-                    String label=stable==null?(half?"Show head, shoulders and waist":"Step back so your whole body is visible"):"Tracking • Offline";
+                    String label=stable==null?(half?"Show head, shoulders and waist":"Step back so your whole body is visible"):"Tracking • MediaPipe Lite";
                     if(capture==null && SystemClock.elapsedRealtime()>until && !label.contentEquals(status.getText()))status.setText(label);
                     request();
                 });
-            }catch(Exception e){
-                if(!closed)Log.e("UpstreamEasyMocap","Live inference failed",e);
+            }catch(Exception | LinkageError e){
+                if(!closed)Log.e("MediumNocap","Live inference failed",e);
                 runOnUiThread(()->{if(!closed)fail("Tracking stopped. Reopen live camera to retry.");});
             }
         }
@@ -322,7 +312,7 @@ public final class LiveActivity extends Activity implements TextureView.SurfaceT
     @Override protected void onResume(){super.onResume();resumed=true;openCamera();}
     @Override protected void onPause(){resumed=false;closeCamera();super.onPause();}
     @Override protected void onDestroy(){
-        inference.shutdownNow();
+        inference.shutdown();
         ((ViewGroup)viewer.getParent()).removeView(viewer);viewer.destroy();
         super.onDestroy();
     }

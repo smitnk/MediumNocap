@@ -1,38 +1,14 @@
-name: MediumNocap Studio Android
+name: MediumNocap Google MediaPipe
 on:
   push:
-    branches: [feat/upstream-easymocap-runtime, feat/studio-character-preview]
+    branches: [feat/mediapipe-studio]
   workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
-  runtime:
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - runner: ubuntu-24.04
-            abi: x86_64
-          - runner: ubuntu-24.04-arm
-            abi: arm64-v8a
-    runs-on: ${{ matrix.runner }}
-    timeout-minutes: 35
-    steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v6
-      - name: Prepare build utilities
-        run: command -v ffmpeg || (sudo apt-get update && sudo apt-get install -y ffmpeg)
-      - name: Build runtime and test real MP4 tracking and upstream fitting on Linux
-        run: bash android-upstream/prepare.sh runtime-build
-      - uses: actions/upload-artifact@v4
-        with:
-          name: guest-${{ matrix.abi }}
-          path: runtime-build/guest.tar.gz
-
   apk:
-    needs: runtime
     strategy:
       fail-fast: false
       matrix:
@@ -45,10 +21,11 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
-      - uses: actions/download-artifact@v4
+      - uses: actions/setup-node@v4
         with:
-          name: guest-${{ matrix.abi }}
-          path: runtime-build
+          node-version: '22'
+      - name: Prepare video tools
+        run: command -v ffmpeg || (sudo apt-get update && sudo apt-get install -y ffmpeg)
       - name: Enable emulator virtualization
         if: matrix.abi == 'x86_64'
         run: |
@@ -61,14 +38,17 @@ jobs:
           test -x "$sdk"
           "$sdk" --licenses < <(yes) >/dev/null
           "$sdk" 'platforms;android-34' 'build-tools;34.0.0' 'platform-tools'
-          bash android-upstream/build_apk.sh runtime-build/guest.tar.gz MediumNocap-Studio-${{ matrix.abi }}-debug.apk ${{ matrix.abi }}
+          ./gradlew -p android-upstream assembleDebug -Pabi=${{ matrix.abi }}
+          apk=MediumNocap-MediaPipe-${{ matrix.abi }}-debug.apk
+          cp android-upstream/build/outputs/apk/debug/*.apk "$apk"
+          "$ANDROID_HOME/build-tools/34.0.0/apksigner" verify "$apk"
+          "$ANDROID_HOME/build-tools/34.0.0/aapt" dump permissions "$apk" > permissions.txt
+          cat permissions.txt
+          if grep -q android.permission.INTERNET permissions.txt; then exit 1; fi
       - uses: actions/upload-artifact@v4
         with:
-          name: MediumNocap-Studio-${{ matrix.abi }}-debug
-          path: MediumNocap-Studio-${{ matrix.abi }}-debug.apk
-      - name: Install emulator test video encoder
-        if: matrix.abi == 'x86_64'
-        run: command -v ffmpeg || (sudo apt-get update && sudo apt-get install -y ffmpeg)
+          name: MediumNocap-MediaPipe-${{ matrix.abi }}-debug
+          path: MediumNocap-MediaPipe-${{ matrix.abi }}-debug.apk
       - uses: reactivecircus/android-emulator-runner@v2
         if: matrix.abi == 'x86_64'
         with:
@@ -79,9 +59,9 @@ jobs:
           disk-size: 6144M
           emulator-options: -camera-front emulated -camera-back emulated -no-snapshot -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
           disable-animations: true
-          script: bash android-upstream/test_emulator.sh MediumNocap-Studio-x86_64-debug.apk emulator-evidence
+          script: bash android-upstream/test_emulator.sh MediumNocap-MediaPipe-x86_64-debug.apk emulator-evidence
       - uses: actions/upload-artifact@v4
         if: always() && matrix.abi == 'x86_64'
         with:
-          name: easymocap-emulator-evidence
+          name: mediapipe-emulator-evidence
           path: emulator-evidence/
