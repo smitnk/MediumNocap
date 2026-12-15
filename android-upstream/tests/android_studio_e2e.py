@@ -65,7 +65,9 @@ def swipe(direction):
     a, b = int(h * .76), int(h * .30)
     if direction == "down":
         a, b = b, a
-    adb("shell", "input", "swipe", w // 2, a, w // 2, b, 260)
+    # The preview captures orbit gestures. Scroll along the outer card gutter.
+    x=w//25
+    adb("shell", "input", "swipe", x, a, x, b, 260)
     time.sleep(.4)
 
 
@@ -101,7 +103,8 @@ def clear_log():
 
 
 def clear_top():
-    for _ in range(3):
+    for _ in range(6):
+        if nodes("Live camera"): return
         swipe("down")
 
 
